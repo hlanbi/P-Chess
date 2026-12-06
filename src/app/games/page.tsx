@@ -1,0 +1,1140 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Chessboard } from "react-chessboard";
+import type { Square } from "chess.js";
+import { useSession } from "@/components/SessionProvider";
+import { BlunderTrainerPanel } from "@/components/BlunderTrainerPanel";
+import { STYLE_PRESET_PACKS, StylePresetPack } from "@/lib/sample-pgns";
+import { parseAndAnalyzePgn, splitMultiPgn } from "@/lib/pgn-importer";
+import { resolveMoveComparison } from "@/lib/chess-engine";
+import { extractBlunderPuzzlesFromGames } from "@/lib/blunder-trainer";
+import { buildAnnotatedPgn } from "@/lib/pgn-exporter";
+import type {
+  GameSummaryStats,
+  MoveClassification,
+  MoveTelemetry,
+  PlayerColor,
+} from "@/types/chess";
+
+interface StoredGameDTO {
+  id: string;
+  pgn: string;
+  playerColor: PlayerColor;
+  result: string;
+  source: string;
+  aiLevel: number | null;
+  openingName: string | null;
+  movesCount: number;
+  summaryStats: GameSummaryStats;
+  moveMetrics: MoveTelemetry[];
+  createdAt: string;
+}
+
+const BADGE_MAP: Record<MoveClassification, { label: string; cls: string }> = {
+  book: { label: "Théorie", cls: "bg-sky-500/15 text-sky-300 border-slate-700" },
+  best: {
+    label: "Meilleur",
+    cls: "bg-emerald-500/15 text-emerald-300 border-slate-700",
+  },
+  good: {
+    label: "Bon coup",
+    cls: "bg-teal-500/15 text-teal-300 border-slate-700",
+  },
+  inaccuracy: {
+    label: "Imprécision ?!",
+    cls: "bg-amber-500/15 text-amber-300 border-slate-700",
+  },
+  mistake: {
+    label: "Erreur ?",
+    cls: "bg-orange-500/15 text-orange-300 border-slate-700",
+  },
+  blunder: {
+    label: "Gaffe ??",
+    cls: "bg-rose-500/15 text-rose-300 border-slate-700",
+  },
+};
+
+const INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+export default function GamesAndImportPage() {
+  const { refreshSession } = useSession();
+
+  const [games, setGames] = useState<StoredGameDTO[]>([]);
+  const [loadingGames, setLoadingGames] = useState<boolean>(true);
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
+  const [replayPly, setReplayPly] = useState<number>(0);
+
+  // Mode switcher: "inspector" (game replay) vs "trainer" (blunder puzzle trainer)
+  const [labViewMode, setLabViewMode] = useState<"inspector" | "trainer">(
+    "inspector"
+  );
+  const [puzzleSolvedIds, setPuzzleSolvedIds] = useState<string[]>([]);
+
+  const [importTab, setImportTab] = useState<"external" | "presets" | "pgn">(
+    "external"
+  );
+  const [rawPgnInput, setRawPgnInput] = useState<string>("");
+  const [pgnColor, setPgnColor] = useState<PlayerColor>("w");
+
+  const [extPlatform, setExtPlatform] = useState<"lichess" | "chesscom">(
+    "lichess"
+  );
+  const [extUsername, setExtUsername] = useState<string>("");
+  const [extMaxGames, setExtMaxGames] = useState<number>(6);
+  const [extPerfType, setExtPerfType] = useState<
+    "all" | "bullet" | "blitz" | "rapid"
+  >("all");
+  const [autoSyncClone, setAutoSyncClone] = useState<boolean>(true);
+  const [syncedBotResult, setSyncedBotResult] = useState<{
+    slug: string;
+    archetype: string;
+    estimatedElo: number;
+    gamesAnalyzed: number;
+  } | null>(null);
+
+  const [importing, setImporting] = useState<boolean>(false);
+  const [importMessage, setImportMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const fetchGames = useCallback(async () => {
+    setLoadingGames(true);
+    try {
+      const res = await fetch("/api/games", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const list: StoredGameDTO[] = data.games ?? [];
+        setGames(list);
+        if (list.length > 0 && !selectedGameId) {
+          setSelectedGameId(list[0].id);
+          setReplayPly(list[0].moveMetrics.length);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load games:", err);
+    } finally {
+      setLoadingGames(false);
+    }
+  }, [selectedGameId]);
+
+  useEffect(() => {
+    fetchGames();
+  }, [fetchGames]);
+
+  const selectedGame = useMemo(
+    () => games.find((g) => g.id === selectedGameId) ?? games[0] ?? null,
+    [games, selectedGameId]
+  );
+
+  const currentReplayFen = useMemo(() => {
+    if (!selectedGame || replayPly <= 0) return INITIAL_FEN;
+    const idx = Math.min(replayPly - 1, selectedGame.moveMetrics.length - 1);
+    return selectedGame.moveMetrics[idx]?.fenAfter ?? INITIAL_FEN;
+  }, [replayPly, selectedGame]);
+
+  const currentReplayMove = useMemo(() => {
+    if (!selectedGame || replayPly <= 0) return null;
+    const idx = Math.min(replayPly - 1, selectedGame.moveMetrics.length - 1);
+    return selectedGame.moveMetrics[idx] ?? null;
+  }, [replayPly, selectedGame]);
+
+  const currentReplayComparison = useMemo(() => {
+    if (!currentReplayMove) return null;
+    return resolveMoveComparison(currentReplayMove);
+  }, [currentReplayMove]);
+
+  const replayArrows = useMemo(() => {
+    if (!currentReplayComparison) return [];
+    const arrows: Array<[Square, Square, string?]> = [];
+    if (currentReplayComparison.isSuboptimal) {
+      arrows.push([
+        currentReplayComparison.playedFrom,
+        currentReplayComparison.playedTo,
+        "rgba(244, 63, 94, 0.85)",
+      ]);
+      arrows.push([
+        currentReplayComparison.bestFrom,
+        currentReplayComparison.bestTo,
+        "rgba(16, 185, 129, 0.92)",
+      ]);
+    } else {
+      arrows.push([
+        currentReplayComparison.playedFrom,
+        currentReplayComparison.playedTo,
+        "rgba(16, 185, 129, 0.75)",
+      ]);
+    }
+    return arrows;
+  }, [currentReplayComparison]);
+
+  useEffect(() => {
+    if (!selectedGame || selectedGame.moveMetrics.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setReplayPly((p) => Math.max(0, p - 1));
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setReplayPly((p) =>
+          Math.min(selectedGame.moveMetrics.length, p + 1)
+        );
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedGame]);
+
+  const globalStats = useMemo(() => {
+    if (games.length === 0) {
+      return { accuracy: 0, aggression: 0, solidity: 0, acpl: 0 };
+    }
+    const sum = games.reduce(
+      (acc, g) => {
+        acc.accuracy += g.summaryStats?.accuracyPercent ?? 75;
+        acc.aggression += g.summaryStats?.aggressionScore ?? 50;
+        acc.solidity += g.summaryStats?.solidityScore ?? 50;
+        acc.acpl += g.summaryStats?.acpl ?? 35;
+        return acc;
+      },
+      { accuracy: 0, aggression: 0, solidity: 0, acpl: 0 }
+    );
+    return {
+      accuracy: Math.round(sum.accuracy / games.length),
+      aggression: Math.round(sum.aggression / games.length),
+      solidity: Math.round(sum.solidity / games.length),
+      acpl: Math.round(sum.acpl / games.length),
+    };
+  }, [games]);
+
+  const blunderPuzzles = useMemo(
+    () => extractBlunderPuzzlesFromGames(games),
+    [games]
+  );
+
+  const handleMarkPuzzleSolved = useCallback((puzzleId: string) => {
+    setPuzzleSolvedIds((prev) =>
+      prev.includes(puzzleId) ? prev : [...prev, puzzleId]
+    );
+  }, []);
+
+  const handleExportSelectedPgn = () => {
+    if (!selectedGame) return;
+    const annotated = buildAnnotatedPgn({
+      pgn: selectedGame.pgn,
+      openingName: selectedGame.openingName,
+      playerColor: selectedGame.playerColor,
+      result: selectedGame.result,
+      moveMetrics: selectedGame.moveMetrics,
+    });
+    const blob = new Blob([annotated], { type: "application/x-chess-pgn" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pchess-${selectedGame.id.slice(0, 8)}-annotated.pgn`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLoadPresetPack = async (pack: StylePresetPack) => {
+    setImporting(true);
+    setImportMessage(null);
+    let importedCount = 0;
+
+    try {
+      for (const sample of pack.games) {
+        const parsed = parseAndAnalyzePgn(
+          sample.pgn,
+          sample.playerColor,
+          undefined,
+          sample.avgMoveTimeMs
+        );
+        if (!parsed) continue;
+
+        const res = await fetch("/api/games", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pgn: parsed.pgn,
+            playerColor: parsed.playerColor,
+            result: parsed.result,
+            source: "pgn_import",
+            moveMetrics: parsed.moveMetrics,
+          }),
+        });
+        if (res.ok) importedCount++;
+      }
+
+      await refreshSession();
+      await fetchGames();
+      setImportMessage({
+        type: "success",
+        text: `${importedCount} parties du « ${pack.name} » analysées et ajoutées à ton profil.`,
+      });
+    } catch {
+      setImportMessage({
+        type: "error",
+        text: "Erreur lors du chargement du pack de calibration.",
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleManualPgnImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const chunks = splitMultiPgn(rawPgnInput, 8);
+    if (chunks.length === 0) return;
+
+    setImporting(true);
+    setImportMessage(null);
+    let successCount = 0;
+
+    try {
+      for (const chunk of chunks) {
+        const parsed = parseAndAnalyzePgn(chunk, pgnColor);
+        if (!parsed) continue;
+
+        const res = await fetch("/api/games", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pgn: parsed.pgn,
+            playerColor: parsed.playerColor,
+            result: parsed.result,
+            source: "pgn_import",
+            moveMetrics: parsed.moveMetrics,
+          }),
+        });
+        if (res.ok) successCount++;
+      }
+
+      if (successCount === 0) {
+        setImportMessage({
+          type: "error",
+          text: "Aucune partie PGN valide (minimum 2 coups complets) n'a pu être extraite.",
+        });
+      } else {
+        setRawPgnInput("");
+        await refreshSession();
+        await fetchGames();
+        setImportMessage({
+          type: "success",
+          text: `${successCount} partie(s) PGN analysée(s) et enregistrée(s).`,
+        });
+      }
+    } catch {
+      setImportMessage({
+        type: "error",
+        text: "Erreur lors de l'import PGN.",
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const executeExternalImport = async (
+    platform: "lichess" | "chesscom",
+    usernameToImport: string
+  ) => {
+    const cleanHandle = usernameToImport.trim();
+    if (!cleanHandle) return;
+
+    setImporting(true);
+    setImportMessage(null);
+    setSyncedBotResult(null);
+
+    try {
+      const res = await fetch("/api/games/import-external", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform,
+          username: cleanHandle,
+          maxGames: extMaxGames,
+          perfType: extPerfType,
+          autoSyncClone,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setImportMessage({
+          type: "error",
+          text:
+            data.error ||
+            `Impossible d'importer les parties de « ${cleanHandle} ».`,
+        });
+        return;
+      }
+
+      await refreshSession();
+      await fetchGames();
+
+      const platformLabel = platform === "lichess" ? "Lichess" : "Chess.com";
+      const dupText =
+        data.skippedDuplicates > 0
+          ? ` (${data.skippedDuplicates} doublon(s) ignoré(s))`
+          : "";
+
+      if (data.importedCount === 0 && data.skippedDuplicates > 0) {
+        setImportMessage({
+          type: "success",
+          text: `Toutes les parties récentes de « ${cleanHandle} » sur ${platformLabel} étaient déjà présentes dans ton laboratoire.`,
+        });
+      } else {
+        setImportMessage({
+          type: "success",
+          text: `${data.importedCount} partie(s) de « ${cleanHandle} » importée(s) et analysée(s) depuis ${platformLabel}${dupText}.`,
+        });
+      }
+
+      if (data.cloneSynced && data.bot) {
+        setSyncedBotResult(data.bot);
+      }
+    } catch {
+      setImportMessage({
+        type: "error",
+        text: "Erreur réseau lors de la connexion à l'API externe.",
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleExternalImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeExternalImport(extPlatform, extUsername);
+  };
+
+  const handleDeleteGame = async (id: string) => {
+    try {
+      const res = await fetch(`/api/games?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await refreshSession();
+        const remaining = games.filter((g) => g.id !== id);
+        setGames(remaining);
+        if (selectedGameId === id) {
+          setSelectedGameId(remaining[0]?.id ?? null);
+          setReplayPly(remaining[0]?.moveMetrics.length ?? 0);
+        }
+      }
+    } catch (err) {
+      console.error("Delete error:", err);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
+      {/* Header & Aggregated Metrics */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-arena-900 p-6">
+        <div>
+          <h1 className="text-xl font-bold text-white">
+            Laboratoire de Parties &amp; Importation Rapide
+          </h1>
+          <p className="mt-1 text-xs sm:text-sm text-slate-400">
+            Inspecte la télémétrie de tes parties ou alimente ton Clone IA via
+            nos Packs de Style, PGN ou Lichess.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-4 rounded-lg border border-slate-800 bg-arena-950 px-4 py-2 font-mono text-xs">
+            <div>
+              <span className="text-slate-400">Parties : </span>
+              <strong className="text-white">{games.length}</strong>
+            </div>
+            <div className="h-3 w-px bg-slate-800" />
+            <div>
+              <span className="text-slate-400">Précision moy. : </span>
+              <strong className="text-emerald-400">
+                {globalStats.accuracy}%
+              </strong>
+            </div>
+            <div className="h-3 w-px bg-slate-800" />
+            <div>
+              <span className="text-slate-400">Agressivité : </span>
+              <strong className="text-rose-400">
+                {globalStats.aggression}
+              </strong>
+            </div>
+          </div>
+
+          {games.length >= 3 && (
+            <Link
+              href="/clone"
+              className="rounded-md bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+            >
+              Générer / Mettre à jour mon Clone IA →
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Multi-Source Import Hub */}
+      <div className="rounded-xl border border-slate-800 bg-arena-900 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div>
+            <h2 className="text-sm font-bold text-white">
+              Import Automatique &amp; Alimentation du Clone IA
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Aspire directement tes parties publiques depuis Lichess ou Chess.com avec leurs temps de réflexion réels (%clk).
+            </p>
+          </div>
+
+          <div className="flex rounded-lg border border-slate-800 bg-arena-950 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setImportTab("external");
+                setImportMessage(null);
+              }}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                importTab === "external"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Lichess / Chess.com
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportTab("presets");
+                setImportMessage(null);
+              }}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                importTab === "presets"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Packs de Style (1-Clic)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportTab("pgn");
+                setImportMessage(null);
+              }}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                importTab === "pgn"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Coller PGN
+            </button>
+          </div>
+        </div>
+
+        {importMessage && (
+          <div
+            className={`mt-4 rounded-lg border px-4 py-3 text-xs font-medium ${
+              importMessage.type === "success"
+                ? "border-slate-700 bg-emerald-500/10 text-emerald-300"
+                : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+            }`}
+          >
+            {importMessage.text}
+          </div>
+        )}
+
+        {syncedBotResult && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-700 bg-arena-950 p-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                  CLONE SYNCHRONISÉ
+                </span>
+                <span className="text-sm font-bold text-white">
+                  Archétype détecté : {syncedBotResult.archetype}
+                </span>
+              </div>
+              <p className="mt-1 font-mono text-xs text-slate-400">
+                ELO estimé : ~{syncedBotResult.estimatedElo} • Basé sur{" "}
+                {syncedBotResult.gamesAnalyzed} partie(s) analysée(s)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/clone"
+                className="rounded-md border border-slate-700 bg-arena-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-600 hover:text-white"
+              >
+                Inspecter le Radar 5D →
+              </Link>
+              <Link
+                href={`/bot/${syncedBotResult.slug}`}
+                className="rounded-md bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Affronter ce Clone →
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 1: Automatic Lichess / Chess.com Import */}
+        {importTab === "external" && (
+          <div className="mt-5 space-y-5">
+            <form onSubmit={handleExternalImport} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {/* Platform Selector */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Plateforme source
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-800 bg-arena-950 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setExtPlatform("lichess")}
+                      className={`rounded-md py-2 text-xs font-bold transition-colors ${
+                        extPlatform === "lichess"
+                          ? "bg-emerald-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Lichess.org
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExtPlatform("chesscom")}
+                      className={`rounded-md py-2 text-xs font-bold transition-colors ${
+                        extPlatform === "chesscom"
+                          ? "bg-emerald-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Chess.com
+                    </button>
+                  </div>
+                </div>
+
+                {/* Username Input */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Pseudo public {extPlatform === "lichess" ? "Lichess" : "Chess.com"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={extUsername}
+                    onChange={(e) => setExtUsername(e.target.value)}
+                    placeholder={
+                      extPlatform === "lichess"
+                        ? "Ex: EricRosen, DrNykterstein..."
+                        : "Ex: Hikaru, GothamChess..."
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3.5 py-2 text-sm text-white focus:border-emerald-600 focus:outline-none"
+                  />
+                </div>
+
+                {/* Cadence Filter */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Cadence de jeu
+                  </label>
+                  <select
+                    value={extPerfType}
+                    onChange={(e) =>
+                      setExtPerfType(
+                        e.target.value as "all" | "bullet" | "blitz" | "rapid"
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3 py-2 text-xs font-semibold text-slate-200 focus:border-emerald-600 focus:outline-none"
+                  >
+                    <option value="all">Toutes cadences</option>
+                    <option value="blitz">Blitz uniquement</option>
+                    <option value="rapid">Rapide uniquement</option>
+                    <option value="bullet">Bullet uniquement</option>
+                  </select>
+                </div>
+
+                {/* Number of Games */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Volume
+                  </label>
+                  <select
+                    value={extMaxGames}
+                    onChange={(e) => setExtMaxGames(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs font-semibold text-slate-200 focus:border-emerald-600 focus:outline-none"
+                  >
+                    <option value={4}>4 parties</option>
+                    <option value={6}>6 parties</option>
+                    <option value={10}>10 parties</option>
+                    <option value={15}>15 parties</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <label className="flex items-center gap-2.5 cursor-pointer text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={autoSyncClone}
+                    onChange={(e) => setAutoSyncClone(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-700 bg-arena-950 text-emerald-500 focus:ring-0"
+                  />
+                  <span>
+                    Générer et synchroniser automatiquement mon{" "}
+                    <strong className="text-white">Clone IA</strong> après
+                    l&apos;import
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={importing}
+                  className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {importing
+                    ? `Aspiration ${
+                        extPlatform === "lichess" ? "Lichess" : "Chess.com"
+                      } en cours...`
+                    : `Importer depuis ${
+                        extPlatform === "lichess" ? "Lichess" : "Chess.com"
+                      } & Cloner`}
+                </button>
+              </div>
+            </form>
+
+            {/* Quick Test Profiles */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3.5 text-xs">
+              <span className="text-slate-400 font-medium">
+                Tester en 1 clic avec un profil public :
+              </span>
+              {[
+                { platform: "lichess" as const, user: "EricRosen", tag: "Lichess" },
+                { platform: "lichess" as const, user: "DrNykterstein", tag: "Lichess" },
+                { platform: "chesscom" as const, user: "Hikaru", tag: "Chess.com" },
+                { platform: "chesscom" as const, user: "GothamChess", tag: "Chess.com" },
+              ].map((preset) => (
+                <button
+                  key={`${preset.platform}-${preset.user}`}
+                  type="button"
+                  disabled={importing}
+                  onClick={() => {
+                    setExtPlatform(preset.platform);
+                    setExtUsername(preset.user);
+                    executeExternalImport(preset.platform, preset.user);
+                  }}
+                  className="rounded border border-slate-800 bg-arena-950 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:border-slate-600 hover:text-emerald-300 disabled:opacity-50"
+                >
+                  {preset.user}{" "}
+                  <span className="text-slate-500">({preset.tag})</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: 1-Click Preset Packs */}
+        {importTab === "presets" && (
+          <div className="mt-5 grid gap-4 md:grid-cols-3">
+            {STYLE_PRESET_PACKS.map((pack) => (
+              <div
+                key={pack.id}
+                className="flex flex-col justify-between rounded-xl border border-slate-800 bg-arena-950 p-5"
+              >
+                <div>
+                  <span className="inline-block rounded border border-slate-700 bg-arena-900 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                    {pack.badge}
+                  </span>
+                  <h3 className="mt-2.5 text-base font-bold text-white">
+                    {pack.name}
+                  </h3>
+                  <p className="text-xs font-medium text-slate-300 mt-0.5">
+                    {pack.subtitle}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-400 leading-relaxed">
+                    {pack.description}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => handleLoadPresetPack(pack)}
+                  className="mt-4 w-full rounded-md border border-slate-700 bg-arena-900 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950 transition-colors disabled:opacity-50"
+                >
+                  {importing
+                    ? "Analyse en cours..."
+                    : "Injecter ces 3 parties"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Tab 3: Raw PGN Import */}
+        {importTab === "pgn" && (
+          <form onSubmit={handleManualPgnImport} className="mt-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="text-xs font-semibold text-slate-300">
+                Colle un ou plusieurs PGN complets (jusqu&apos;à 8 parties d&apos;un
+                coup) :
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">
+                  Couleur jouée par toi :
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPgnColor("w")}
+                  className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                    pgnColor === "w"
+                      ? "bg-emerald-500 text-slate-950"
+                      : "bg-arena-950 text-slate-400 border border-slate-800"
+                  }`}
+                >
+                  Blancs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPgnColor("b")}
+                  className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                    pgnColor === "b"
+                      ? "bg-emerald-500 text-slate-950"
+                      : "bg-arena-950 text-slate-400 border border-slate-800"
+                  }`}
+                >
+                  Noirs
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              rows={5}
+              required
+              value={rawPgnInput}
+              onChange={(e) => setRawPgnInput(e.target.value)}
+              placeholder="1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 ..."
+              className="w-full rounded-lg border border-slate-700 bg-arena-950 p-3.5 font-mono text-xs text-slate-200 focus:border-emerald-600 focus:outline-none"
+            />
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={importing}
+                className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {importing
+                  ? "Analyse télémétrique..."
+                  : "Analyser & Importer le PGN"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Mode Switcher: Replay Inspector vs Personal Blunder Trainer */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-arena-900 px-5 py-3.5">
+        <div className="flex rounded-lg border border-slate-800 bg-arena-950 p-1">
+          <button
+            type="button"
+            onClick={() => setLabViewMode("inspector")}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition-colors ${
+              labViewMode === "inspector"
+                ? "bg-emerald-500 text-slate-950"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Inspecteur de Parties ({games.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setLabViewMode("trainer")}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition-colors ${
+              labViewMode === "trainer"
+                ? "bg-emerald-500 text-slate-950"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Entraîneur : Corriger mes Gaffes ({blunderPuzzles.length})
+          </button>
+        </div>
+
+        <span className="font-mono text-xs text-slate-400">
+          {labViewMode === "trainer"
+            ? `${puzzleSolvedIds.length} / ${blunderPuzzles.length} défis corrigés`
+            : "Clique sur une partie pour rejouer chaque coup"}
+        </span>
+      </div>
+
+      {/* Main Content: Games List + Interactive Replay Inspector OR Blunder Trainer */}
+      {labViewMode === "trainer" ? (
+        <BlunderTrainerPanel
+          puzzles={blunderPuzzles}
+          solvedIds={puzzleSolvedIds}
+          onMarkSolved={handleMarkPuzzleSolved}
+        />
+      ) : loadingGames ? (
+        <div className="h-64 animate-pulse rounded-xl bg-arena-900 border border-slate-800" />
+      ) : games.length === 0 ? (
+        <div className="rounded-xl border border-slate-800 bg-arena-900 p-12 text-center">
+          <h3 className="text-base font-bold text-white">
+            Aucune partie enregistrée pour le moment
+          </h3>
+          <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">
+            Joue contre l&apos;IA dans l&apos;Arène ou clique sur un des{" "}
+            <strong className="text-emerald-300">Packs de Style 1-Clic</strong>{" "}
+            ci-dessus pour tester immédiatement le moteur de clonage.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Left Column: Stored Games List */}
+          <div className="lg:col-span-5 space-y-3 max-h-[640px] overflow-y-auto pr-1">
+            {games.map((g, idx) => {
+              const isSelected = selectedGame?.id === g.id;
+              return (
+                <div
+                  key={g.id}
+                  onClick={() => {
+                    setSelectedGameId(g.id);
+                    setReplayPly(g.moveMetrics.length);
+                  }}
+                  className={`cursor-pointer rounded-xl border p-4 transition-colors ${
+                    isSelected
+                      ? "border-slate-500 bg-arena-900"
+                      : "border-slate-800 bg-arena-900/50 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-emerald-400">
+                          #{games.length - idx}
+                        </span>
+                        <h4 className="text-sm font-bold text-white">
+                          {g.openingName || "Partie d'échecs"}
+                        </h4>
+                        <span className="rounded border border-slate-700 bg-arena-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                          {g.source === "lichess_import"
+                            ? "Lichess"
+                            : g.source === "chesscom_import"
+                              ? "Chess.com"
+                              : g.source === "pgn_import"
+                                ? "PGN"
+                                : "Arène IA"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        Couleur :{" "}
+                        <strong className="text-slate-200">
+                          {g.playerColor === "w" ? "Blancs" : "Noirs"}
+                        </strong>{" "}
+                        • {g.movesCount} coups • Résultat :{" "}
+                        <strong className="text-slate-200">{g.result}</strong>
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteGame(g.id);
+                      }}
+                      className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
+                      title="Supprimer cette partie"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+
+                  {/* Mini Metrics Bar */}
+                  <div className="mt-3 grid grid-cols-3 gap-2 pt-3 border-t border-slate-800 text-center text-[11px]">
+                    <div className="rounded bg-arena-950 py-1.5 px-2">
+                      <span className="text-slate-400 block">Précision</span>
+                      <strong className="font-mono text-emerald-400">
+                        {g.summaryStats?.accuracyPercent ?? 80}%
+                      </strong>
+                    </div>
+                    <div className="rounded bg-arena-950 py-1.5 px-2">
+                      <span className="text-slate-400 block">Agressivité</span>
+                      <strong className="font-mono text-rose-400">
+                        {g.summaryStats?.aggressionScore ?? 50}
+                      </strong>
+                    </div>
+                    <div className="rounded bg-arena-950 py-1.5 px-2">
+                      <span className="text-slate-400 block">Solidité</span>
+                      <strong className="font-mono text-sky-400">
+                        {g.summaryStats?.solidityScore ?? 50}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Right Column: Interactive Replay & Move Telemetry Inspector */}
+          {selectedGame && (
+            <div className="lg:col-span-7 rounded-xl border border-slate-800 bg-arena-900 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Inspecteur Télémétrique : {selectedGame.openingName}
+                  </h3>
+                  <p className="font-mono text-xs text-slate-400">
+                    ACPL : {selectedGame.summaryStats?.acpl ?? 0} cp • Gaffes :{" "}
+                    {selectedGame.summaryStats?.blundersCount ?? 0} • Erreurs :{" "}
+                    {selectedGame.summaryStats?.mistakesCount ?? 0}
+                  </p>
+                </div>
+
+                {/* Step-by-step replay controls + Annotated PGN export */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportSelectedPgn}
+                    className="rounded-lg border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-slate-800"
+                    title="Télécharger le fichier PGN enrichi avec les évaluations moteur"
+                  >
+                    Exporter PGN annoté (.pgn)
+                  </button>
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-arena-950 p-1 font-mono text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setReplayPly(0)}
+                    className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    |&lt;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReplayPly((p) => Math.max(0, p - 1))}
+                    className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    &lt;
+                  </button>
+                  <span className="px-2.5 font-bold text-slate-200">
+                    {replayPly} / {selectedGame.moveMetrics.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReplayPly((p) =>
+                        Math.min(selectedGame.moveMetrics.length, p + 1)
+                      )
+                    }
+                    className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    &gt;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReplayPly(selectedGame.moveMetrics.length)
+                    }
+                    className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    &gt;|
+                  </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-5 md:grid-cols-12 items-start">
+                <div className="md:col-span-6 max-w-[340px] mx-auto w-full overflow-hidden rounded-xl border border-slate-800">
+                  <Chessboard
+                    id="ReplayInspectorBoard"
+                    position={currentReplayFen}
+                    boardOrientation={
+                      selectedGame.playerColor === "w" ? "white" : "black"
+                    }
+                    arePiecesDraggable={false}
+                    customArrows={replayArrows}
+                    customDarkSquareStyle={{ backgroundColor: "#1e293b" }}
+                    customLightSquareStyle={{ backgroundColor: "#cbd5e1" }}
+                  />
+                </div>
+
+                <div className="md:col-span-6 flex flex-col h-[320px]">
+                  {currentReplayMove ? (
+                    <div className="mb-3 rounded-lg border border-slate-800 bg-arena-950 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-white font-mono">
+                          Coup {currentReplayMove.moveNumber}
+                          {currentReplayMove.color === "w" ? "." : "..."}{" "}
+                          {currentReplayMove.san}
+                        </span>
+                        <span
+                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
+                            BADGE_MAP[currentReplayMove.classification].cls
+                          }`}
+                        >
+                          {BADGE_MAP[currentReplayMove.classification].label}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="text-slate-400">
+                          Perte : {currentReplayMove.cpLoss} cp • Temps :{" "}
+                          {(currentReplayMove.timeSpentMs / 1000).toFixed(1)}s
+                        </span>
+                        {currentReplayComparison?.isSuboptimal ? (
+                          <span className="text-emerald-400">
+                            Meilleur :{" "}
+                            <strong>{currentReplayComparison.bestSan}</strong>
+                          </span>
+                        ) : (
+                          <span className="text-emerald-400/90">
+                            Optimal ({currentReplayComparison?.bestSan ?? currentReplayMove.san})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+                    {selectedGame.moveMetrics.map((m, i) => {
+                      const active = replayPly === i + 1;
+                      const b = BADGE_MAP[m.classification];
+                      return (
+                        <button
+                          key={m.ply}
+                          type="button"
+                          onClick={() => setReplayPly(i + 1)}
+                          className={`w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                            active
+                              ? "bg-arena-800 border border-slate-600 text-white"
+                              : "bg-arena-950/60 hover:bg-arena-950 text-slate-300"
+                          }`}
+                        >
+                          <span className="font-mono">
+                            {m.moveNumber}
+                            {m.color === "w" ? "." : "..."} <strong>{m.san}</strong>
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] ${b.cls}`}
+                          >
+                            {b.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

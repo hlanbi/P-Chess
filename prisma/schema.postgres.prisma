@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           String      @id @default(cuid())
+  username     String      @unique
+  displayName  String
+  passwordHash String?
+  isGuest      Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  games        Game[]
+  botProfile   BotProfile?
+}
+
+model Game {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pgn          String   @db.Text
+  playerColor  String   @default("w")
+  result       String   @default("*")
+  source       String   @default("versus_ai")
+  aiLevel      Int?
+  openingName  String?
+  movesCount   Int      @default(0)
+  moveMetrics  String   @default("[]") @db.Text
+  summaryStats String   @default("{}") @db.Text
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model BotProfile {
+  id            String           @id @default(cuid())
+  userId        String           @unique
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug          String           @unique
+  botName       String
+  archetype     String
+  estimatedElo  Int              @default(1200)
+  gamesAnalyzed Int              @default(0)
+  confidence    Int              @default(0)
+  styleVector   String           @db.Text
+  openingBook   String           @db.Text
+  personaConfig String           @db.Text
+  isPublic      Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  challenges    ChallengeMatch[]
+
+  @@index([slug])
+}
+
+model ChallengeMatch {
+  id              String     @id @default(cuid())
+  botProfileId    String
+  botProfile      BotProfile @relation(fields: [botProfileId], references: [id], onDelete: Cascade)
+  challengerName  String
+  challengerColor String     @default("w")
+  result          String
+  movesCount      Int        @default(0)
+  pgn             String     @db.Text
+  styleComparison String     @default("{}") @db.Text
+  createdAt       DateTime   @default(now())
+
+  @@index([botProfileId, createdAt])
+}

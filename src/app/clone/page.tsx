@@ -1,0 +1,699 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Chess, type Square } from "chess.js";
+import { Chessboard } from "react-chessboard";
+import { useSession } from "@/components/SessionProvider";
+import { StyleRadarChart } from "@/components/StyleRadarChart";
+import { OpeningTrieExplorer } from "@/components/OpeningTrieExplorer";
+import { CloneDuelArena } from "@/components/CloneDuelArena";
+import type { CloneMoveDecision } from "@/lib/clone-engine";
+import { selectCloneMoveAsync } from "@/lib/chess-worker-client";
+import type {
+  OpeningTrie,
+  PersonaConfig,
+  PlayerColor,
+  StyleVector,
+} from "@/types/chess";
+
+export interface BotProfileDTO {
+  id: string;
+  slug: string;
+  botName: string;
+  archetype: string;
+  estimatedElo: number;
+  gamesAnalyzed: number;
+  confidence: number;
+  styleVector: StyleVector;
+  openingBook: OpeningTrie;
+  personaConfig: PersonaConfig;
+  isPublic: boolean;
+  updatedAt: string;
+  challenges: Array<{
+    id: string;
+    challengerName: string;
+    challengerColor: string;
+    result: string;
+    movesCount: number;
+    createdAt: string;
+  }>;
+}
+
+export default function CloneLabPage() {
+  const { refreshSession } = useSession();
+
+  const [bot, setBot] = useState<BotProfileDTO | null>(null);
+  const [gamesCount, setGamesCount] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [generating, setGenerating] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [arenaMode, setArenaMode] = useState<"sparring" | "duel">("sparring");
+
+  const [sparringChess] = useState<Chess>(() => new Chess());
+  const [sparringFen, setSparringFen] = useState<string>(sparringChess.fen());
+  const [userColor, setUserColor] = useState<PlayerColor>("w");
+  const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [legalSq, setLegalSq] = useState<Square[]>([]);
+  const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(
+    null
+  );
+  const [cloneThinking, setCloneThinking] = useState<boolean>(false);
+  const [cloneDecision, setCloneDecision] = useState<CloneMoveDecision | null>(
+    null
+  );
+  const [sparringBubble, setSparringBubble] = useState<string>("");
+
+  const fetchBot = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/bots", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setBot(data.bot ?? null);
+        setGamesCount(data.gamesCount ?? 0);
+        if (data.bot?.personaConfig?.quotes?.greeting?.[0]) {
+          setSparringBubble(data.bot.personaConfig.quotes.greeting[0]);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch bot:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchBot();
+  }, [fetchBot]);
+
+  const handleGenerateOrUpdateClone = async () => {
+    setGenerating(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/bots", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Impossible de générer le clone");
+      } else if (data.bot) {
+        setBot(data.bot);
+        if (data.bot.personaConfig?.quotes?.greeting?.[0]) {
+          setSparringBubble(data.bot.personaConfig.quotes.greeting[0]);
+        }
+        await refreshSession();
+      }
+    } catch {
+      setErrorMsg("Erreur réseau lors de la génération du Clone IA.");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCopyShareLink = () => {
+    if (!bot) return;
+    const url = `${window.location.origin}/bot/${bot.slug}`;
+    navigator.clipboard.writeText(url);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2500);
+  };
+
+  const handleToggleVisibility = async () => {
+    if (!bot) return;
+    const nextPublic = !bot.isPublic;
+    try {
+      const res = await fetch("/api/bots", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublic: nextPublic }),
+      });
+      if (res.ok) {
+        setBot((prev) => (prev ? { ...prev, isPublic: nextPublic } : null));
+      }
+    } catch {
+      setErrorMsg("Impossible de modifier la visibilité du clone.");
+    }
+  };
+
+  const triggerCloneSparringTurn = useCallback(
+    (activeBot: BotProfileDTO) => {
+      if (sparringChess.isGameOver() || sparringChess.turn() === userColor) {
+        return;
+      }
+      setCloneThinking(true);
+
+      const delayMs = Math.max(
+        200,
+        Math.round(680 - (activeBot.styleVector.speed ?? 60) * 4.5)
+      );
+
+      setTimeout(async () => {
+        const ply = sparringChess.history().length + 1;
+        const decision = await selectCloneMoveAsync(
+          sparringChess.fen(),
+          activeBot.styleVector,
+          activeBot.openingBook,
+          activeBot.personaConfig,
+          ply
+        );
+
+        if (decision) {
+          const m = sparringChess.move(decision.san);
+          if (m) {
+            setSparringFen(sparringChess.fen());
+            setLastMove({ from: m.from, to: m.to });
+            setCloneDecision(decision);
+            setSparringBubble(decision.commentary);
+          }
+        }
+        setCloneThinking(false);
+      }, delayMs);
+    },
+    [sparringChess, userColor]
+  );
+
+  const resetSparring = (nextUserColor: PlayerColor) => {
+    sparringChess.reset();
+    setSparringFen(sparringChess.fen());
+    setUserColor(nextUserColor);
+    setSelectedSq(null);
+    setLegalSq([]);
+    setLastMove(null);
+    setCloneDecision(null);
+
+    if (bot) {
+      setSparringBubble(
+        bot.personaConfig?.quotes?.greeting?.[0] ??
+          `Prêt à affronter ${bot.botName} ?`
+      );
+      if (nextUserColor === "b") {
+        setTimeout(async () => {
+          const decision = await selectCloneMoveAsync(
+            sparringChess.fen(),
+            bot.styleVector,
+            bot.openingBook,
+            bot.personaConfig,
+            1
+          );
+          if (decision) {
+            const m = sparringChess.move(decision.san);
+            if (m) {
+              setSparringFen(sparringChess.fen());
+              setLastMove({ from: m.from, to: m.to });
+              setCloneDecision(decision);
+              setSparringBubble(decision.commentary);
+            }
+          }
+        }, 250);
+      }
+    }
+  };
+
+  const makeSparringUserMove = (
+    from: Square,
+    to: Square,
+    piece?: string
+  ): boolean => {
+    if (
+      !bot ||
+      cloneThinking ||
+      sparringChess.isGameOver() ||
+      sparringChess.turn() !== userColor
+    ) {
+      return false;
+    }
+
+    const promoChar = piece?.[1]?.toLowerCase();
+    const promotion: "q" | "r" | "n" | "b" =
+      promoChar === "r" || promoChar === "n" || promoChar === "b"
+        ? promoChar
+        : "q";
+
+    try {
+      const m = sparringChess.move({ from, to, promotion });
+      if (!m) return false;
+      setSparringFen(sparringChess.fen());
+      setSelectedSq(null);
+      setLegalSq([]);
+      setLastMove({ from: m.from, to: m.to });
+
+      if (sparringChess.isCheckmate()) {
+        setSparringBubble(
+          bot.personaConfig?.quotes?.defeat?.[0] ??
+            "Bien joué ! Tu as battu ton propre clone."
+        );
+      } else if (!sparringChess.isGameOver()) {
+        triggerCloneSparringTurn(bot);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleSparringSquareClick = (sq: Square) => {
+    if (
+      !bot ||
+      cloneThinking ||
+      sparringChess.isGameOver() ||
+      sparringChess.turn() !== userColor
+    ) {
+      return;
+    }
+
+    if (selectedSq && legalSq.includes(sq)) {
+      makeSparringUserMove(selectedSq, sq);
+      return;
+    }
+
+    const piece = sparringChess.get(sq);
+    if (piece && piece.color === userColor) {
+      setSelectedSq(sq);
+      const moves = sparringChess.moves({ square: sq, verbose: true });
+      setLegalSq(moves.map((m) => m.to as Square));
+    } else {
+      setSelectedSq(null);
+      setLegalSq([]);
+    }
+  };
+
+  const customSquareStyles = useMemo(() => {
+    const styles: Record<string, React.CSSProperties> = {};
+    if (lastMove) {
+      styles[lastMove.from] = { backgroundColor: "rgba(16, 185, 129, 0.22)" };
+      styles[lastMove.to] = { backgroundColor: "rgba(16, 185, 129, 0.35)" };
+    }
+    if (selectedSq) {
+      styles[selectedSq] = { backgroundColor: "rgba(245, 158, 11, 0.4)" };
+    }
+    for (const sq of legalSq) {
+      styles[sq] = {
+        background:
+          "radial-gradient(circle, rgba(16, 185, 129, 0.65) 22%, transparent 25%)",
+      };
+    }
+    return styles;
+  }, [lastMove, legalSq, selectedSq]);
+
+  const openingPositionsCount = useMemo(() => {
+    if (!bot?.openingBook) return 0;
+    return Object.keys(bot.openingBook).length;
+  }, [bot]);
+
+  const handleExportCloneJson = () => {
+    if (!bot) return;
+    const payload = {
+      schemaVersion: "1.0.0",
+      exportedAt: new Date().toISOString(),
+      botName: bot.botName,
+      slug: bot.slug,
+      archetype: bot.archetype,
+      estimatedElo: bot.estimatedElo,
+      confidence: bot.confidence,
+      gamesAnalyzed: bot.gamesAnalyzed,
+      styleVector: bot.styleVector,
+      personaConfig: bot.personaConfig,
+      openingBook: bot.openingBook,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `p-chess-clone-${bot.slug}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
+      {/* Header Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-arena-900 p-6">
+        <div>
+          <h1 className="text-xl font-bold text-white">
+            Laboratoire de Clonage IA &amp; Sparring
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400">
+            {bot
+              ? `Clone calibré sur ${bot.gamesAnalyzed} partie(s) • Confiance algorithmique : ${bot.confidence}%`
+              : `Tu as ${gamesCount} partie(s) enregistrée(s) prêtes pour la modélisation.`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={generating || gamesCount < 1}
+            onClick={handleGenerateOrUpdateClone}
+            className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          >
+            {generating
+              ? "Synthèse statistique..."
+              : bot
+              ? `Recalibrer mon Clone (${gamesCount} parties)`
+              : "Générer mon Clone IA maintenant"}
+          </button>
+
+          {bot && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportCloneJson}
+                className="rounded-md border border-slate-700 bg-arena-950 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300"
+              >
+                Exporter ADN (.json)
+              </button>
+              <Link
+                href={`/bot/${bot.slug}`}
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+              >
+                Ouvrir la Page de Défi Public →
+              </Link>
+            </>
+          )}
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-300">
+          {errorMsg}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="h-80 animate-pulse rounded-xl bg-arena-900 border border-slate-800" />
+      ) : !bot ? (
+        <div className="rounded-xl border border-slate-800 bg-arena-900 p-8 sm:p-10 text-center max-w-2xl mx-auto">
+          <h2 className="text-xl font-bold text-white">
+            Prêt à générer ton Double d&apos;Échecs ?
+          </h2>
+          <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+            {gamesCount >= 3
+              ? `Tu as ${gamesCount} parties enregistrées. Clique sur « Générer mon Clone IA maintenant » pour calculer ton StyleVector à 5 axes, ton arbre d'ouvertures et ton archétype.`
+              : `Tu as actuellement ${gamesCount} partie(s). Nous recommandons au moins 3 parties (jouées contre l'IA ou importées en 1 clic sur la page Parties & Import) pour un clonage fidèle.`}
+          </p>
+
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {gamesCount >= 1 && (
+              <button
+                type="button"
+                onClick={handleGenerateOrUpdateClone}
+                disabled={generating}
+                className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Générer mon Clone avec mes {gamesCount} partie(s)
+              </button>
+            )}
+            <Link
+              href="/games"
+              className="rounded-md border border-slate-700 bg-arena-950 px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
+            >
+              Importer un Pack de Parties en 1-Clic
+            </Link>
+            <Link
+              href="/play"
+              className="rounded-md border border-slate-700 bg-arena-950 px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
+            >
+              Jouer dans l&apos;Arène
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-8 lg:grid-cols-12">
+          {/* Left Column: Clone Identity Card, Radar Chart, Openings & Share Link */}
+          <div className="lg:col-span-6 space-y-6">
+            <div className="rounded-xl border border-slate-800 bg-arena-900 p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="inline-block rounded border border-slate-700 bg-arena-950 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-300">
+                    {bot.personaConfig.archetypeTitle}
+                  </span>
+                  <h2 className="mt-2 text-2xl font-bold text-white">
+                    {bot.botName}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {bot.personaConfig.archetypeSubtitle}
+                  </p>
+                </div>
+
+                <div className="text-right rounded-lg border border-slate-800 bg-arena-950 px-4 py-2.5">
+                  <div className="font-mono text-xl font-bold text-amber-400">
+                    ~{bot.estimatedElo} ELO
+                  </div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Force Estimée
+                  </div>
+                </div>
+              </div>
+
+              <p className="mt-4 text-xs sm:text-sm text-slate-300 leading-relaxed rounded-lg bg-arena-950 p-3.5 border border-slate-800">
+                {bot.personaConfig.bio}
+              </p>
+
+              {/* Share Link Box */}
+              <div className="mt-5 rounded-lg border border-slate-800 bg-arena-950 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-emerald-300">
+                      Lien de Défi Public pour tes Amis
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleToggleVisibility}
+                      className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                        bot.isPublic
+                          ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
+                          : "bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700"
+                      }`}
+                    >
+                      {bot.isPublic ? "PUBLIC (Actif)" : "PRIVÉ (Masqué)"}
+                    </button>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {openingPositionsCount} positions d&apos;ouverture mémorisées
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={`/bot/${bot.slug}`}
+                    className="flex-1 rounded-md border border-slate-800 bg-arena-900 px-3 py-2 font-mono text-xs text-slate-200 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyShareLink}
+                    className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    {copiedLink ? "Copié !" : "Copier le lien"}
+                  </button>
+                </div>
+              </div>
+
+              {/* 5-Axis Style Radar Chart */}
+              <div className="mt-6 flex flex-col items-center border-t border-slate-800 pt-6">
+                <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  Empreinte Comportementale (StyleVector 5 Axes)
+                </h3>
+                <StyleRadarChart
+                  styleVector={bot.styleVector}
+                  primaryLabel={bot.botName}
+                />
+              </div>
+
+              {/* Behavioral Traits */}
+              <div className="mt-4 flex flex-wrap gap-2 justify-center">
+                {(bot.personaConfig?.traits ?? []).map((trait) => (
+                  <span
+                    key={trait}
+                    className="rounded border border-slate-800 bg-arena-950 px-3 py-1 text-xs font-medium text-slate-300"
+                  >
+                    • {trait}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Interactive OpeningTrie Explorer & Favorite Openings */}
+            <OpeningTrieExplorer
+              openingBook={bot.openingBook}
+              favoriteOpenings={bot.personaConfig?.favoriteOpenings ?? []}
+            />
+          </div>
+
+          {/* Right Column: Live Sparring Arena OR Bot-vs-Bot Duel Arena */}
+          <div className="lg:col-span-6 space-y-4">
+            <div className="flex rounded-lg border border-slate-800 bg-arena-900 p-1">
+              <button
+                type="button"
+                onClick={() => setArenaMode("sparring")}
+                className={`flex-1 rounded-md py-2 text-xs font-bold transition-colors ${
+                  arenaMode === "sparring"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Sparring : Affronter mon Clone
+              </button>
+              <button
+                type="button"
+                onClick={() => setArenaMode("duel")}
+                className={`flex-1 rounded-md py-2 text-xs font-bold transition-colors ${
+                  arenaMode === "duel"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Duel de Clones : IA vs IA &amp; Radar 5D
+              </button>
+            </div>
+
+            {arenaMode === "duel" ? (
+              <CloneDuelArena userBot={bot} />
+            ) : (
+            <div className="rounded-xl border border-slate-800 bg-arena-900 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    Sparring : Affronte ton Propre Clone
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Teste ses réactions d&apos;ouverture et son moteur de
+                    personnalité avant de partager le lien.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => resetSparring("w")}
+                    className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                      userColor === "w"
+                        ? "bg-emerald-500 text-slate-950"
+                        : "bg-arena-950 text-slate-400 border border-slate-800"
+                    }`}
+                  >
+                    Jouer Blancs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetSparring("b")}
+                    className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                      userColor === "b"
+                        ? "bg-emerald-500 text-slate-950"
+                        : "bg-arena-950 text-slate-400 border border-slate-800"
+                    }`}
+                  >
+                    Jouer Noirs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetSparring(userColor)}
+                    className="rounded border border-slate-700 bg-arena-950 px-2.5 py-1 text-xs text-slate-300 hover:text-white"
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+
+              {/* Persona Speech Bubble */}
+              <div className="mt-4 rounded-lg border border-slate-800 bg-arena-950 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-emerald-300">
+                    {bot.botName} ({bot.personaConfig.archetypeTitle})
+                  </span>
+                  {cloneDecision && (
+                    <span className="rounded border border-slate-700 bg-arena-900 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+                      {cloneDecision.source === "opening_book"
+                        ? `Mémoire d'ouverture (${cloneDecision.bookFrequencyPct}%)`
+                        : cloneDecision.source === "human_imprecision"
+                        ? "Imprécision humaine simulée"
+                        : "StyleVector Multi-PV"}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-xs sm:text-sm italic text-slate-200">
+                  « {sparringBubble} »
+                </p>
+              </div>
+
+              {/* Sparring Board */}
+              <div className="mt-4 max-w-[460px] mx-auto overflow-hidden rounded-xl border border-slate-800">
+                <Chessboard
+                  id="CloneSparringBoard"
+                  position={sparringFen}
+                  boardOrientation={userColor === "w" ? "white" : "black"}
+                  onPieceDrop={(s, t, piece) =>
+                    makeSparringUserMove(s as Square, t as Square, piece)
+                  }
+                  onSquareClick={(sq) => handleSparringSquareClick(sq as Square)}
+                  customSquareStyles={customSquareStyles}
+                  customDarkSquareStyle={{ backgroundColor: "#1e293b" }}
+                  customLightSquareStyle={{ backgroundColor: "#cbd5e1" }}
+                  animationDuration={75}
+                />
+              </div>
+
+              {/* Recent Friend Challenges Preview */}
+              <div className="mt-6 border-t border-slate-800 pt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold text-slate-300">
+                    Derniers défis de tes amis ({(bot.challenges ?? []).length})
+                  </span>
+                  <Link
+                    href={`/bot/${bot.slug}`}
+                    className="text-xs font-semibold text-emerald-400 hover:underline"
+                  >
+                    Voir la page publique →
+                  </Link>
+                </div>
+
+                {(bot.challenges ?? []).length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Aucun ami n&apos;a encore relevé le défi. Copie ton lien{" "}
+                    <code className="text-emerald-300">/bot/{bot.slug}</code> et
+                    envoie-le.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(bot.challenges ?? []).slice(0, 4).map((ch) => (
+                      <div
+                        key={ch.id}
+                        className="flex items-center justify-between rounded-lg bg-arena-950 px-3 py-2 text-xs border border-slate-800"
+                      >
+                        <span className="font-semibold text-white">
+                          {ch.challengerName}
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            ch.result === "win"
+                              ? "text-emerald-400"
+                              : ch.result === "loss"
+                              ? "text-rose-400"
+                              : "text-amber-400"
+                          }`}
+                        >
+                          {ch.result === "win"
+                            ? "A battu ton clone"
+                            : ch.result === "loss"
+                            ? "Battu par ton clone"
+                            : "Match nul"}{" "}
+                          ({ch.movesCount} coups)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

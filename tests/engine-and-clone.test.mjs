@@ -1,0 +1,366 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { Chess } from "chess.js";
+import { detectOpening, normalizeFen } from "../src/lib/openings.ts";
+import {
+  analyzeMultiPV,
+  analyzeSingleMoveTelemetry,
+  computeGameSummaryStats,
+  resolveMoveComparison,
+} from "../src/lib/chess-engine.ts";
+import {
+  parseAndAnalyzePgn,
+  splitMultiPgn,
+} from "../src/lib/pgn-importer.ts";
+import {
+  buildBotProfileFromGames,
+  selectCloneMove,
+} from "../src/lib/clone-engine.ts";
+import {
+  computeBotDelayMs,
+  formatClockMs,
+  getTimeControlPreset,
+} from "../src/lib/time-controls.ts";
+import {
+  extractBlunderPuzzlesFromGames,
+  verifyPuzzleAttempt,
+} from "../src/lib/blunder-trainer.ts";
+import {
+  checkRateLimit,
+  clearRateLimitBucketsForTest,
+  createSafeSlug,
+  getRateLimitBucketCount,
+} from "../src/lib/rate-limit.ts";
+import {
+  computePasswordFingerprint,
+  hashPassword,
+  signSessionToken,
+  verifyPassword,
+  verifySessionToken,
+} from "../src/lib/session.ts";
+import {
+  importedCloneDnaSchema,
+  updateBotVisibilitySchema,
+  updateProfileSchema,
+} from "../src/lib/validations.ts";
+import {
+  buildAnnotatedPgn,
+  inspectOpeningTrieAtFen,
+} from "../src/lib/pgn-exporter.ts";
+
+describe("1. Openings & FEN Normalization", () => {
+  it("normalizes FEN by stripping halfmove and fullmove counters", () => {
+    const rawFen =
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+    assert.equal(
+      normalizeFen(rawFen),
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -"
+    );
+  });
+
+  it("detects Italian Game and Sicilian Najdorf openings accurately", () => {
+    const italian = detectOpening(["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"]);
+    assert.equal(italian.eco, "C50");
+    assert.match(italian.name, /Italienne/i);
+
+    const najdorf = detectOpening([
+      "e4",
+      "c5",
+      "Nf3",
+      "d6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "Nf6",
+      "Nc3",
+      "a6",
+    ]);
+    assert.equal(najdorf.eco, "B90");
+    assert.match(najdorf.name, /Najdorf/i);
+  });
+});
+
+describe("2. Chess Engine Telemetry & Move Comparison", () => {
+  it("evaluates Multi-PV candidates and records bestMoveSan on MoveTelemetry", () => {
+    const startFen = new Chess().fen();
+    const candidates = analyzeMultiPV(startFen, 1, 5);
+    assert.ok(candidates.length >= 3);
+    assert.equal(candidates[0].cpLoss, 0);
+
+    const moveTelemetry = analyzeSingleMoveTelemetry(
+      startFen,
+      "e4",
+      1800,
+      1,
+      1
+    );
+    assert.ok(moveTelemetry);
+    assert.equal(moveTelemetry.san, "e4");
+    assert.ok(moveTelemetry.bestMoveSan);
+    assert.ok(moveTelemetry.bestMoveUci);
+
+    const comparison = resolveMoveComparison(moveTelemetry);
+    assert.ok(comparison);
+    assert.equal(comparison.playedFrom, "e2");
+    assert.equal(comparison.playedTo, "e4");
+  });
+});
+
+describe("3. PGN Importer & %clk Clock Extraction", () => {
+  it("splits multi-game PGNs and extracts real thinking time from [%clk] comments", () => {
+    const pgnWithClocks = `[Event "Rated Blitz game"]
+[Site "https://lichess.org/abcd1234"]
+[White "TestPlayer"]
+[Black "Opponent"]
+[Result "1-0"]
+[WhiteElo "1820"]
+[BlackElo "1790"]
+
+1. e4 { [%clk 0:03:00] } 1... e5 { [%clk 0:03:00] } 2. Nf3 { [%clk 0:02:57] } 2... Nc6 { [%clk 0:02:55] } 3. Bc4 { [%clk 0:02:51] } 3... Bc5 { [%clk 0:02:49] } 1-0`;
+
+    const chunks = splitMultiPgn(pgnWithClocks, 5);
+    assert.equal(chunks.length, 1);
+
+    const parsed = parseAndAnalyzePgn(chunks[0], "w", "TestPlayer");
+    assert.ok(parsed);
+    assert.equal(parsed.playerColor, "w");
+    assert.equal(parsed.playerElo, 1820);
+    assert.equal(parsed.moveMetrics.length, 6);
+    // Move 2 by White (ply 3: 2. Nf3) went from 03:00 to 02:57 = 3000ms
+    assert.equal(parsed.moveMetrics[2].timeSpentMs, 3000);
+    // Move 3 by White (ply 5: 3. Bc4) went from 02:57 to 02:51 = 6000ms
+    assert.equal(parsed.moveMetrics[4].timeSpentMs, 6000);
+  });
+});
+
+describe("4. Style Cloning Engine (OpeningTrie + 5D StyleVector + Move Selection)", () => {
+  it("reproduces the player's exact opening moves via OpeningTrie and differentiates style", () => {
+    const pgn1 =
+      "1. e4 e5 2. f4 exf4 3. Nf3 g5 4. Bc4 g4 5. O-O gxf3 6. Qxf3 Qf6 1-0";
+    const pgn2 =
+      "1. e4 e5 2. f4 exf4 3. Bc4 Qh4+ 4. Kf1 d6 5. Nf3 Bg4 6. d4 Nc6 1-0";
+
+    const parsed1 = parseAndAnalyzePgn(pgn1, "w", undefined, 1500);
+    const parsed2 = parseAndAnalyzePgn(pgn2, "w", undefined, 1400);
+    assert.ok(parsed1 && parsed2);
+
+    const gamesInput = [parsed1, parsed2].map((p) => {
+      const c = new Chess();
+      c.loadPgn(p.pgn);
+      const movesSan = c.history();
+      return {
+        pgn: p.pgn,
+        playerColor: p.playerColor,
+        result: p.result,
+        openingName: detectOpening(movesSan).name,
+        moveMetrics: p.moveMetrics,
+        summaryStats: computeGameSummaryStats(
+          p.moveMetrics,
+          p.playerColor,
+          movesSan
+        ),
+      };
+    });
+
+    const profile = buildBotProfileFromGames(gamesInput, "AttaquantTest");
+    assert.equal(profile.gamesAnalyzed, 2);
+    assert.ok(profile.styleVector.aggression >= 55);
+
+    // At ply 1 (initial board), the player played 1. e4 in 100% of games
+    const startFen = new Chess().fen();
+    const move1 = selectCloneMove(
+      startFen,
+      profile.styleVector,
+      profile.openingBook,
+      profile.personaConfig,
+      1
+    );
+    assert.ok(move1);
+    assert.equal(move1.san, "e4");
+    assert.equal(move1.source, "opening_book");
+    assert.equal(move1.bookFrequencyPct, 100);
+
+    // After 1. e4 e5, at ply 3, the player played 2. f4 (King's Gambit) in 100% of games
+    const afterE4E5 = new Chess();
+    afterE4E5.move("e4");
+    afterE4E5.move("e5");
+    const move2 = selectCloneMove(
+      afterE4E5.fen(),
+      profile.styleVector,
+      profile.openingBook,
+      profile.personaConfig,
+      3
+    );
+    assert.ok(move2);
+    assert.equal(move2.san, "f4");
+    assert.equal(move2.source, "opening_book");
+  });
+});
+
+describe("5. Real Chess Clock & Time Controls", () => {
+  it("formats MM:SS and sub-10s tenths accurately and scales bot cadence", () => {
+    const blitz32 = getTimeControlPreset("blitz_3_2");
+    assert.equal(blitz32.initialMs, 180_000);
+    assert.equal(blitz32.incrementMs, 2_000);
+
+    assert.equal(formatClockMs(180_000), "03:00");
+    assert.equal(formatClockMs(65_000), "01:05");
+    assert.equal(formatClockMs(8_420), "0:08.4");
+
+    const fastDelay = computeBotDelayMs(90, 14, 120_000);
+    const slowDelay = computeBotDelayMs(25, 14, 120_000);
+    assert.ok(fastDelay < slowDelay);
+  });
+});
+
+describe("6. Personal Blunder Trainer (Puzzle Extraction & Attempt Verification)", () => {
+  it("extracts blunder puzzles from games and verifies correct vs repeated blunder moves", () => {
+    // Fool's mate blunder by White (1. f3 e5 2. g4?? Qh4#)
+    const blunderPgn = "1. f3 e5 2. g4 Qh4# 0-1";
+    const parsed = parseAndAnalyzePgn(blunderPgn, "w", undefined, 1000);
+    assert.ok(parsed);
+
+    const puzzles = extractBlunderPuzzlesFromGames([
+      {
+        id: "game-blunder-1",
+        openingName: "Début Barnes",
+        playerColor: "w",
+        moveMetrics: parsed.moveMetrics,
+      },
+    ]);
+
+    assert.ok(puzzles.length >= 1);
+    const topPuzzle = puzzles.find((p) => p.playedSan === "g4") ?? puzzles[0];
+    assert.ok(topPuzzle);
+
+    // Repeating the historical blunder move returns repeatedHistoricalBlunder: true
+    const repeatAttempt = verifyPuzzleAttempt(
+      topPuzzle,
+      topPuzzle.playedFrom,
+      topPuzzle.playedTo
+    );
+    assert.equal(repeatAttempt.validMove, true);
+    assert.equal(repeatAttempt.correct, false);
+    assert.equal(repeatAttempt.repeatedHistoricalBlunder, true);
+
+    // Playing the engine best move returns correct: true
+    const bestAttempt = verifyPuzzleAttempt(
+      topPuzzle,
+      topPuzzle.bestFrom,
+      topPuzzle.bestTo
+    );
+    assert.equal(bestAttempt.validMove, true);
+    assert.equal(bestAttempt.correct, true);
+    assert.equal(bestAttempt.repeatedHistoricalBlunder, false);
+  });
+});
+
+describe("7. Security Hardening (Rate Limiter Cap, Session Fingerprint & Validation)", () => {
+  it("enforces rate limits and caps bucket count at 5000 to prevent OOM", () => {
+    clearRateLimitBucketsForTest();
+    const first = checkRateLimit("test_ip_1", 2, 60_000);
+    const second = checkRateLimit("test_ip_1", 2, 60_000);
+    const third = checkRateLimit("test_ip_1", 2, 60_000);
+    assert.equal(first.allowed, true);
+    assert.equal(second.allowed, true);
+    assert.equal(third.allowed, false);
+
+    // Flood with 5100 distinct keys and verify cap at 5000
+    for (let i = 0; i < 5100; i++) {
+      checkRateLimit(`flood_key_${i}`, 5, 60_000);
+    }
+    assert.ok(getRateLimitBucketCount() <= 5000);
+    clearRateLimitBucketsForTest();
+  });
+
+  it("hashes passwords with scrypt and rotates session password fingerprint on password change", () => {
+    const hash1 = hashPassword("StrongPass123!");
+    const hash2 = hashPassword("NewStrongPass456!");
+    assert.equal(verifyPassword("StrongPass123!", hash1), true);
+    assert.equal(verifyPassword("WrongPass", hash1), false);
+
+    const token1 = signSessionToken("user_abc", hash1);
+    const payload1 = verifySessionToken(token1);
+    assert.ok(payload1);
+    assert.equal(payload1.uid, "user_abc");
+    assert.equal(payload1.pwdSig, computePasswordFingerprint(hash1));
+    assert.notEqual(payload1.pwdSig, computePasswordFingerprint(hash2));
+  });
+
+  it("validates profile update and bot visibility schemas and generates safe slugs", () => {
+    const slug = createSafeSlug("Éléonore Dupond!");
+    assert.match(slug, /^eleonore-dupond-[0-9a-f]{8}$/);
+
+    const validVis = updateBotVisibilitySchema.safeParse({ isPublic: false });
+    assert.equal(validVis.success, true);
+
+    const invalidUser = updateProfileSchema.safeParse({
+      displayName: "A",
+      username: "bad space",
+    });
+    assert.equal(invalidUser.success, false);
+
+    const validDna = importedCloneDnaSchema.safeParse({
+      schemaVersion: "1.0.0",
+      botName: "Clone de Test",
+      slug: "clone-test-1234",
+      estimatedElo: 1450,
+      styleVector: {
+        aggression: 70,
+        solidity: 65,
+        precision: 78,
+        complexity: 60,
+        speed: 82,
+      },
+      personaConfig: {
+        archetypeId: "tactical_sniper",
+        archetypeTitle: "Le Sniper Tactique",
+        archetypeSubtitle: "Style offensif précis",
+        bio: "Clone calibré pour le test unitaire.",
+        quotes: {},
+      },
+      openingBook: {
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -": { e4: 5 },
+      },
+    });
+    assert.equal(validDna.success, true);
+
+    const invalidDna = importedCloneDnaSchema.safeParse({
+      botName: "X",
+      estimatedElo: 99999,
+    });
+    assert.equal(invalidDna.success, false);
+  });
+});
+
+describe("8. Annotated PGN Exporter & OpeningTrie Position Inspector", () => {
+  it("exports PGN with [%eval] and tactical glyphs and inspects OpeningTrie frequencies", () => {
+    const pgn = "1. f3 e5 2. g4 Qh4# 0-1";
+    const parsed = parseAndAnalyzePgn(pgn, "w", "JoueurTest", 1200);
+    assert.ok(parsed);
+
+    const annotated = buildAnnotatedPgn({
+      pgn: parsed.pgn,
+      openingName: "Début Barnes",
+      playerColor: "w",
+      result: "0-1",
+      playerName: "JoueurTest",
+      moveMetrics: parsed.moveMetrics,
+    });
+
+    assert.match(annotated, /\[Opening "Début Barnes"\]/);
+    assert.match(annotated, /\[%eval /);
+    assert.match(annotated, /g4(\?\?|\?|\?!)/);
+
+    const startFen = new Chess().fen();
+    const trie = {
+      [normalizeFen(startFen)]: { e4: 3, d4: 1 },
+    };
+    const summary = inspectOpeningTrieAtFen(trie, startFen);
+    assert.equal(summary.totalOccurrences, 4);
+    assert.equal(summary.moves[0].san, "e4");
+    assert.equal(summary.moves[0].frequencyPct, 75);
+    assert.equal(summary.moves[1].san, "d4");
+    assert.equal(summary.moves[1].frequencyPct, 25);
+  });
+});
