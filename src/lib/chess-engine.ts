@@ -282,7 +282,7 @@ function alphaBeta(
   maximizingWhite: boolean
 ): number {
   if (depth <= 0 || chess.isGameOver()) {
-    return quiescenceSearch(chess, alpha, beta, maximizingWhite, 3);
+    return quiescenceSearch(chess, alpha, beta, maximizingWhite, 2);
   }
 
   const moves = chess

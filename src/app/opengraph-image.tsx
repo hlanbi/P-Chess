@@ -34,12 +34,12 @@ export default async function Image() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              fontSize: "28px",
+              fontSize: "24px",
               fontWeight: 900,
               borderRadius: "8px",
             }}
           >
-            ♞
+            PC
           </div>
           <span style={{ fontSize: "28px", fontWeight: 800, letterSpacing: "-0.02em" }}>
             P-CHESS
