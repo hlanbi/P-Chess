@@ -3,6 +3,7 @@ const isProd = process.env.NODE_ENV === "production";
 
 const nextConfig = {
   reactStrictMode: true,
+  agentRules: false,
   async headers() {
     const scriptSrc = isProd
       ? "script-src 'self' 'unsafe-inline' blob:"
