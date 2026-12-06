@@ -4,6 +4,9 @@ const isProd = process.env.NODE_ENV === "production";
 const nextConfig = {
   reactStrictMode: true,
   agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   async headers() {
     const scriptSrc = isProd
       ? "script-src 'self' 'unsafe-inline' blob:"
@@ -35,7 +38,7 @@ const nextConfig = {
           },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+            value: "camera=(), microphone=(), geolocation=()",
           },
           {
             key: "Content-Security-Policy",

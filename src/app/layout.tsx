@@ -40,9 +40,13 @@ export default function RootLayout({
   return (
     <html
       lang="fr"
+      suppressHydrationWarning
       className={`dark ${dmSans.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-arena-950 font-sans text-slate-100 antialiased selection:bg-emerald-600/30 selection:text-emerald-200">
+      <body
+        suppressHydrationWarning
+        className="min-h-screen bg-arena-950 font-sans text-slate-100 antialiased selection:bg-emerald-600/30 selection:text-emerald-200"
+      >
         <SessionProvider>
           <div className="flex min-h-screen flex-col">
             <Navbar />
