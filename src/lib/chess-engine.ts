@@ -210,16 +210,20 @@ function scoreMoveOrder(move: Move): number {
 }
 
 /**
- * Fast 1-ply tactical recapture resolution to avoid horizon blunders without heavy branching.
+ * Recursive Quiescence Search on captures and promotions (MVV-LVA + Delta Pruning).
+ * Prevents the tactical horizon effect (e.g. Qxp on a defended pawn appearing profitable).
  */
-function resolveTacticalCaptures(
+function quiescenceSearch(
   chess: Chess,
   alpha: number,
   beta: number,
-  maximizingWhite: boolean
+  maximizingWhite: boolean,
+  qDepth: number
 ): number {
   const standPat = evaluateBoardWhiteCp(chess);
-  if (chess.isGameOver()) return standPat;
+  if (qDepth <= 0 || chess.isGameOver()) return standPat;
+
+  const DELTA_MARGIN = 220;
 
   if (maximizingWhite) {
     if (standPat >= beta) return beta;
@@ -229,11 +233,16 @@ function resolveTacticalCaptures(
       .moves({ verbose: true })
       .filter((m) => m.captured || m.promotion)
       .sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a))
-      .slice(0, 4);
+      .slice(0, 6);
 
     for (const move of captures) {
+      const gain =
+        (move.captured ? PIECE_VALUES[move.captured] ?? 100 : 0) +
+        (move.promotion ? 800 : 0);
+      if (standPat + gain + DELTA_MARGIN < alpha) continue;
+
       chess.move(move);
-      const score = evaluateBoardWhiteCp(chess);
+      const score = quiescenceSearch(chess, alpha, beta, false, qDepth - 1);
       chess.undo();
       if (score >= beta) return beta;
       if (score > alpha) alpha = score;
@@ -247,11 +256,16 @@ function resolveTacticalCaptures(
       .moves({ verbose: true })
       .filter((m) => m.captured || m.promotion)
       .sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a))
-      .slice(0, 4);
+      .slice(0, 6);
 
     for (const move of captures) {
+      const gain =
+        (move.captured ? PIECE_VALUES[move.captured] ?? 100 : 0) +
+        (move.promotion ? 800 : 0);
+      if (standPat - gain - DELTA_MARGIN > beta) continue;
+
       chess.move(move);
-      const score = evaluateBoardWhiteCp(chess);
+      const score = quiescenceSearch(chess, alpha, beta, true, qDepth - 1);
       chess.undo();
       if (score <= alpha) return alpha;
       if (score < beta) beta = score;
@@ -268,7 +282,7 @@ function alphaBeta(
   maximizingWhite: boolean
 ): number {
   if (depth <= 0 || chess.isGameOver()) {
-    return resolveTacticalCaptures(chess, alpha, beta, maximizingWhite);
+    return quiescenceSearch(chess, alpha, beta, maximizingWhite, 3);
   }
 
   const moves = chess

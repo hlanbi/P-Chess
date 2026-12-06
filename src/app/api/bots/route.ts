@@ -13,31 +13,57 @@ export async function GET(req: NextRequest) {
       const publicBots = await prisma.botProfile.findMany({
         where: { isPublic: true },
         orderBy: [{ estimatedElo: "desc" }, { updatedAt: "desc" }],
-        take: 24,
+        take: 50,
         include: {
           user: {
             select: { displayName: true },
           },
-          _count: {
-            select: { challenges: true },
+          challenges: {
+            select: { result: true },
           },
         },
       });
 
       return NextResponse.json({
-        publicBots: publicBots.map((b) => ({
-          id: b.id,
-          slug: b.slug,
-          botName: b.botName,
-          ownerDisplayName: b.user.displayName,
-          archetype: b.archetype,
-          estimatedElo: b.estimatedElo,
-          gamesAnalyzed: b.gamesAnalyzed,
-          confidence: b.confidence,
-          styleVector: JSON.parse(b.styleVector),
-          challengesCount: b._count.challenges,
-          updatedAt: b.updatedAt,
-        })),
+        publicBots: publicBots.map((b) => {
+          const totalChallenges = b.challenges.length;
+          const challengerWins = b.challenges.filter(
+            (c) => c.result === "win"
+          ).length;
+          const botWins = b.challenges.filter(
+            (c) => c.result === "loss"
+          ).length;
+          const draws = b.challenges.filter((c) => c.result === "draw").length;
+          const botWinRatePct =
+            totalChallenges > 0
+              ? Math.round(((botWins + draws * 0.5) / totalChallenges) * 100)
+              : null;
+          const persona = JSON.parse(b.personaConfig || "{}");
+
+          return {
+            id: b.id,
+            slug: b.slug,
+            botName: b.botName,
+            ownerDisplayName: b.user.displayName,
+            archetype: b.archetype,
+            archetypeSubtitle: persona.archetypeSubtitle ?? "",
+            bio: persona.bio ?? "",
+            traits: Array.isArray(persona.traits) ? persona.traits.slice(0, 4) : [],
+            estimatedElo: b.estimatedElo,
+            gamesAnalyzed: b.gamesAnalyzed,
+            confidence: b.confidence,
+            styleVector: JSON.parse(b.styleVector),
+            challengesCount: totalChallenges,
+            stats: {
+              totalChallenges,
+              challengerWins,
+              botWins,
+              draws,
+              botWinRatePct,
+            },
+            updatedAt: b.updatedAt,
+          };
+        }),
       });
     }
 

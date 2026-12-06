@@ -151,7 +151,13 @@ export function Navbar() {
     { href: "/play", label: "Arène IA" },
     { href: "/games", label: "Parties & Import" },
     { href: "/clone", label: "Mon Clone IA" },
+    { href: "/clones", label: "Clones Publics" },
   ];
+
+  const isNavActive = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <>
@@ -179,10 +185,7 @@ export function Navbar() {
 
             <nav className="hidden md:flex items-center gap-1">
               {navItems.map((item) => {
-                const active =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : pathname.startsWith(item.href);
+                const active = isNavActive(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -236,12 +239,9 @@ export function Navbar() {
         </div>
 
         {/* Mobile bottom sub-nav */}
-        <div className="flex md:hidden border-t border-slate-800 bg-arena-950 px-2 py-1.5 justify-around">
+        <div className="flex md:hidden border-t border-slate-800 bg-arena-950 px-2 py-1.5 justify-around overflow-x-auto gap-1">
           {navItems.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
+            const active = isNavActive(item.href);
             return (
               <Link
                 key={item.href}

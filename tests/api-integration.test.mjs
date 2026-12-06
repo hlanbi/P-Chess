@@ -313,5 +313,20 @@ describe("P-Chess API Integration & Security Suite", () => {
     const challengeData = await validChallenge.json();
     assert.equal(challengeData.challenge.challengerName, "HonestFriend");
     assert.equal(challengeData.challenge.result, "loss");
+
+    // Enriched public directory API reflects challenge win rate & /clones page renders 200
+    const updatedGalleryRes = await fetch(`${baseUrl}/api/bots?public=true`);
+    assert.equal(updatedGalleryRes.status, 200);
+    const updatedGallery = await updatedGalleryRes.json();
+    const listed = updatedGallery.publicBots.find(
+      (b) => b.slug === createdBotSlug
+    );
+    assert.ok(listed);
+    assert.equal(listed.stats.totalChallenges, 1);
+    assert.equal(listed.stats.botWins, 1);
+    assert.equal(listed.stats.botWinRatePct, 100);
+
+    const clonesPageRes = await fetch(`${baseUrl}/clones`);
+    assert.equal(clonesPageRes.status, 200);
   });
 });

@@ -104,6 +104,30 @@ describe("2. Chess Engine Telemetry & Move Comparison", () => {
     assert.equal(comparison.playedFrom, "e2");
     assert.equal(comparison.playedTo, "e4");
   });
+
+  it("avoids tactical horizon blunders via recursive Quiescence Search (defended pawn trap)", () => {
+    // White Queen on h5 can capture pawn on e5, which is defended by Knight on c6
+    const trapFen =
+      "r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3";
+    const candidates = analyzeMultiPV(trapFen, 1, 10);
+    assert.ok(candidates.length >= 5);
+    assert.notEqual(candidates[0].san, "Qxe5+");
+
+    const blunderTelemetry = analyzeSingleMoveTelemetry(
+      trapFen,
+      "Qxe5+",
+      1200,
+      5,
+      1
+    );
+    assert.ok(blunderTelemetry, "Qxe5+ telemetry should be computed");
+    // Quiescence must see Nxe5 recapture -> huge centipawn loss & blunder classification
+    assert.equal(blunderTelemetry.classification, "blunder");
+    assert.ok(
+      blunderTelemetry.cpLoss >= 500,
+      `Expected Qxe5+ cpLoss >= 500 after Nxe5 recapture, got ${blunderTelemetry.cpLoss}`
+    );
+  });
 });
 
 describe("3. PGN Importer & %clk Clock Extraction", () => {

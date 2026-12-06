@@ -1,7 +1,7 @@
 export const LEGAL_CONFIG = {
   editorName:
     process.env.NEXT_PUBLIC_LEGAL_EDITOR ||
-    "P-Chess (Projet logiciel indépendant — usage non commercial)",
+    "P-Chess (Projet logiciel indépendant, usage non commercial)",
   editorAddress:
     process.env.NEXT_PUBLIC_LEGAL_ADDRESS ||
     "France (coordonnées complètes sur demande par e-mail)",

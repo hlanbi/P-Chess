@@ -1,4 +1,4 @@
-# Guide de Mise en Production — P-Chess
+# Guide de Mise en Production : P-Chess
 
 Ce guide détaille les étapes pour déployer **P-Chess** en ligne afin de partager les liens publics `/bot/[slug]` avec tes amis.
 
