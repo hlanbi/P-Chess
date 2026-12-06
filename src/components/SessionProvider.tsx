@@ -36,8 +36,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshSession();
-  }, [refreshSession]);
+    let active = true;
+    fetch("/api/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setUser(data.user ?? null);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to fetch session:", err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <SessionContext.Provider value={{ user, loading, refreshSession, setUser }}>

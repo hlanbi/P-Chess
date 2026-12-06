@@ -7,10 +7,11 @@ import { evaluateBoardWhiteCp } from "@/lib/chess-engine";
 
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { slug: string } }
+  { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
-    const slug = params.slug?.trim();
+    const { slug: rawSlug } = await params;
+    const slug = rawSlug?.trim();
     if (!slug || slug.length > 64) {
       return NextResponse.json({ error: "Slug invalide" }, { status: 400 });
     }
@@ -80,7 +81,7 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: { slug: string } }
+  { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
     const ip = getClientIp(req);
@@ -92,7 +93,8 @@ export async function POST(
       );
     }
 
-    const slug = params.slug?.trim();
+    const { slug: rawSlug } = await params;
+    const slug = rawSlug?.trim();
     if (!slug || slug.length > 64) {
       return NextResponse.json({ error: "Slug invalide" }, { status: 400 });
     }

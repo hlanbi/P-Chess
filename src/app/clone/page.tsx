@@ -65,28 +65,28 @@ export default function CloneLabPage() {
   );
   const [sparringBubble, setSparringBubble] = useState<string>("");
 
-  const fetchBot = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/bots", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
+  useEffect(() => {
+    let active = true;
+    fetch("/api/bots", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
         setBot(data.bot ?? null);
         setGamesCount(data.gamesCount ?? 0);
         if (data.bot?.personaConfig?.quotes?.greeting?.[0]) {
           setSparringBubble(data.bot.personaConfig.quotes.greeting[0]);
         }
-      }
-    } catch (err) {
-      console.error("Failed to fetch bot:", err);
-    } finally {
-      setLoading(false);
-    }
+      })
+      .catch((err) => {
+        console.error("Failed to fetch bot:", err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    fetchBot();
-  }, [fetchBot]);
 
   const handleGenerateOrUpdateClone = async () => {
     setGenerating(true);

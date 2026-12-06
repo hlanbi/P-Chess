@@ -121,8 +121,28 @@ export default function GamesAndImportPage() {
   }, [selectedGameId]);
 
   useEffect(() => {
-    fetchGames();
-  }, [fetchGames]);
+    let active = true;
+    fetch("/api/games", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const list: StoredGameDTO[] = data.games ?? [];
+        setGames(list);
+        if (list.length > 0) {
+          setSelectedGameId((prev) => prev ?? list[0].id);
+          setReplayPly(list[0].moveMetrics.length);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load games:", err);
+      })
+      .finally(() => {
+        if (active) setLoadingGames(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const selectedGame = useMemo(
     () => games.find((g) => g.id === selectedGameId) ?? games[0] ?? null,

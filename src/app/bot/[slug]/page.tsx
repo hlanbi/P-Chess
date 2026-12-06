@@ -45,7 +45,11 @@ export default function PublicBotChallengePage() {
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
 
-  const [challengerName, setChallengerName] = useState<string>("Ami Challenger");
+  const [customChallengerName, setCustomChallengerName] = useState<
+    string | null
+  >(null);
+  const challengerName =
+    customChallengerName ?? user?.displayName ?? "Ami Challenger";
   const [challengerColor, setChallengerColor] = useState<PlayerColor>("w");
   const [timeControlId, setTimeControlId] =
     useState<TimeControlId>("blitz_3_2");
@@ -80,12 +84,22 @@ export default function PublicBotChallengePage() {
   const [submittingMatch, setSubmittingMatch] = useState<boolean>(false);
   const [submittedMatchId, setSubmittedMatchId] = useState<string | null>(null);
 
-  const turnTimestampRef = useRef<number>(Date.now());
+  const turnTimestampRef = useRef<number>(0);
   const cloneTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const telemetryRef = useRef<MoveTelemetry[]>([]);
-  telemetryRef.current = challengerTelemetry;
   const movesSanRef = useRef<string[]>([]);
-  movesSanRef.current = movesSan;
+
+  useEffect(() => {
+    turnTimestampRef.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    telemetryRef.current = challengerTelemetry;
+  }, [challengerTelemetry]);
+
+  useEffect(() => {
+    movesSanRef.current = movesSan;
+  }, [movesSan]);
 
   const activeTimeControl = useMemo(
     () => getTimeControlPreset(timeControlId),
@@ -98,15 +112,8 @@ export default function PublicBotChallengePage() {
     challengerColor === "w" ? whiteClockMs : blackClockMs;
   const botClockMs = botColor === "w" ? whiteClockMs : blackClockMs;
 
-  useEffect(() => {
-    if (user?.displayName && challengerName === "Ami Challenger") {
-      setChallengerName(user.displayName);
-    }
-  }, [challengerName, user?.displayName]);
-
   const fetchPublicBot = useCallback(async () => {
     if (!slug) return;
-    setLoading(true);
     try {
       const res = await fetch(`/api/bots/${encodeURIComponent(slug)}`, {
         cache: "no-store",
@@ -128,8 +135,31 @@ export default function PublicBotChallengePage() {
   }, [slug]);
 
   useEffect(() => {
-    fetchPublicBot();
-  }, [fetchPublicBot]);
+    if (!slug) return;
+    let active = true;
+    fetch(`/api/bots/${encodeURIComponent(slug)}`, { cache: "no-store" })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (!active) return;
+        if (!ok || !data.bot) {
+          setNotFoundError(data.error || "Clone introuvable");
+        } else {
+          setBot(data.bot);
+          if (data.bot.personaConfig?.quotes?.greeting?.[0]) {
+            setSpeechBubble(data.bot.personaConfig.quotes.greeting[0]);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setNotFoundError("Impossible de charger ce Clone IA.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug]);
 
   const challengerSummary = useMemo<GameSummaryStats | null>(() => {
     if (!matchResult.over) return null;
@@ -752,7 +782,7 @@ export default function PublicBotChallengePage() {
                   type="text"
                   maxLength={28}
                   value={challengerName}
-                  onChange={(e) => setChallengerName(e.target.value)}
+                  onChange={(e) => setCustomChallengerName(e.target.value)}
                   placeholder="Ton pseudo pour le classement..."
                   className="w-full rounded-md border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-bold text-white focus:border-emerald-600 focus:outline-none"
                 />

@@ -463,7 +463,6 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
   useEffect(() => {
     if (!isAutoPlaying) return;
     if (duelChess.isGameOver() || duelChess.history().length >= 120) {
-      setIsAutoPlaying(false);
       return;
     }
     if (stepComputing) return;

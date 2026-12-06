@@ -55,7 +55,6 @@ export default function PublicClonesDirectoryPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     fetch("/api/bots?public=true", { cache: "no-store" })
       .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
       .then(({ ok, data }) => {

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { Chess, Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import {
@@ -26,7 +25,6 @@ import { useSession } from "@/components/SessionProvider";
 import { PostGameReportPanel } from "@/components/PostGameReportPanel";
 import type {
   GameResult,
-  MoveClassification,
   MoveTelemetry,
   PlayerColor,
 } from "@/types/chess";
@@ -38,36 +36,6 @@ const AI_LEVELS = [
   { level: 4, name: "Niveau 4 : Avancé", elo: "~1750 ELO", desc: "Calcul multi-coups et structure de pions" },
   { level: 5, name: "Niveau 5 : Maître Tactique", elo: "~2050 ELO", desc: "Précision maximale sans concession" },
 ];
-
-const CLASSIFICATION_BADGES: Record<
-  MoveClassification,
-  { label: string; className: string }
-> = {
-  book: {
-    label: "Théorie",
-    className: "bg-sky-500/15 text-sky-300 border-slate-700",
-  },
-  best: {
-    label: "Meilleur",
-    className: "bg-emerald-500/15 text-emerald-300 border-slate-700",
-  },
-  good: {
-    label: "Bon coup",
-    className: "bg-teal-500/15 text-teal-300 border-slate-700",
-  },
-  inaccuracy: {
-    label: "Imprécision ?!",
-    className: "bg-amber-500/15 text-amber-300 border-slate-700",
-  },
-  mistake: {
-    label: "Erreur ?",
-    className: "bg-orange-500/15 text-orange-300 border-slate-700",
-  },
-  blunder: {
-    label: "Gaffe ??",
-    className: "bg-rose-500/15 text-rose-300 border-slate-700",
-  },
-};
 
 interface RawRecordedMove {
   ply: number;
@@ -123,10 +91,17 @@ export default function PlayArenaPage() {
   const [savedGameId, setSavedGameId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const turnStartTimestampRef = useRef<number>(Date.now());
+  const turnStartTimestampRef = useRef<number>(0);
   const aiTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const rawMovesRef = useRef<RawRecordedMove[]>([]);
-  rawMovesRef.current = rawMoves;
+
+  useEffect(() => {
+    turnStartTimestampRef.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    rawMovesRef.current = rawMoves;
+  }, [rawMoves]);
 
   const activeTimeControl = useMemo(
     () => getTimeControlPreset(timeControlId),

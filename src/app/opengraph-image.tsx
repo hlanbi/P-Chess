@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
 export const alt = "P-Chess : Clonage comportemental et style d'échecs";
 export const size = {
   width: 1200,
