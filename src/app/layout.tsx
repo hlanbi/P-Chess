@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DM_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { LanguageProvider } from "@/components/LanguageProvider";
 import { SessionProvider } from "@/components/SessionProvider";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -21,13 +22,13 @@ export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
   ),
-  title: "P-Chess : Clone ton Style d'Échecs & Défie tes Amis",
+  title: "P-Chess: Clone Your Chess Playing Style & Challenge Friends",
   description:
-    "Joue contre l'IA, analyse ton ADN échiquéen (ouvertures, agressivité, précision) et génère ton double IA partageable.",
+    "Play against AI, model your chess behavioral DNA (openings, aggression, precision), and generate a shareable AI Clone.",
   openGraph: {
-    title: "P-Chess : Clone ton Style d'Échecs & Défie tes Amis",
+    title: "P-Chess: Clone Your Chess Playing Style & Challenge Friends",
     description:
-      "Arbre d'ouvertures probabiliste, vecteur de style sur 5 axes et défis publics entre amis.",
+      "Probabilistic opening tree, 5-axis behavioral StyleVector, and public AI Clone challenges.",
     images: ["/opengraph-image"],
   },
 };
@@ -39,7 +40,7 @@ export default function RootLayout({
 }) {
   return (
     <html
-      lang="fr"
+      lang="en"
       suppressHydrationWarning
       className={`dark ${dmSans.variable} ${jetbrainsMono.variable}`}
     >
@@ -47,13 +48,15 @@ export default function RootLayout({
         suppressHydrationWarning
         className="min-h-screen bg-arena-950 font-sans text-slate-100 antialiased selection:bg-emerald-600/30 selection:text-emerald-200"
       >
-        <SessionProvider>
-          <div className="flex min-h-screen flex-col">
-            <Navbar />
-            <main className="flex-1">{children}</main>
-            <Footer />
-          </div>
-        </SessionProvider>
+        <LanguageProvider>
+          <SessionProvider>
+            <div className="flex min-h-screen flex-col">
+              <Navbar />
+              <main className="flex-1">{children}</main>
+              <Footer />
+            </div>
+          </SessionProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

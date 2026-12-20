@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
+import { localizeArchetype, localizeBotName } from "@/lib/i18n";
 
 interface BotLayoutProps {
   children: React.ReactNode;
@@ -17,9 +18,9 @@ export async function generateMetadata({
 
   if (!cleanedSlug || cleanedSlug.length > 64) {
     return {
-      title: "Défi Clone IA | P-Chess",
+      title: "AI Clone Challenge | P-Chess",
       description:
-        "Affronte un Clone comportemental d'échecs calibré sur de vraies parties sur P-Chess.",
+        "Challenge a behavioral chess AI Clone calibrated from real games on P-Chess.",
     };
   }
 
@@ -39,14 +40,16 @@ export async function generateMetadata({
 
     if (!bot || !bot.isPublic) {
       return {
-        title: "Clone IA introuvable ou privé | P-Chess",
+        title: "AI Clone Not Found or Private | P-Chess",
         description:
-          "Crée et partage ton propre double IA d'échecs sur P-Chess.",
+          "Build and share your own behavioral chess AI twin on P-Chess.",
       };
     }
 
-    const title = `Défie ${bot.botName} (~${bot.estimatedElo} ELO) | P-Chess`;
-    const description = `${bot.archetype} - Clone comportemental de ${bot.user.displayName} calibré sur ${bot.gamesAnalyzed} partie(s) (fidélité ${bot.confidence}%). Joue contre son style et inscris ton score.`;
+    const displayBotName = localizeBotName(bot.botName, "en");
+    const displayArchetype = localizeArchetype(bot.archetype, "en");
+    const title = `Challenge ${displayBotName} (~${bot.estimatedElo} ELO) | P-Chess`;
+    const description = `${displayArchetype} - ${bot.user.displayName}'s behavioral chess clone calibrated from ${bot.gamesAnalyzed} game(s) (${bot.confidence}% fidelity). Play against their style and record your score.`;
 
     return {
       title,
@@ -64,9 +67,9 @@ export async function generateMetadata({
     };
   } catch {
     return {
-      title: "Défi Clone IA | P-Chess",
+      title: "AI Clone Challenge | P-Chess",
       description:
-        "Affronte un Clone comportemental d'échecs calibré sur de vraies parties sur P-Chess.",
+        "Challenge a behavioral chess AI Clone calibrated from real games on P-Chess.",
     };
   }
 }

@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "P-Chess : Clonage comportemental et style d'échecs";
+export const alt = "P-Chess: Behavioral Chess Cloning & 5-Axis Style Engine";
 export const size = {
   width: 1200,
   height: 630,
@@ -49,16 +49,17 @@ export default async function Image() {
         <div style={{ display: "flex", flexDirection: "column", gap: "20px", maxWidth: "880px" }}>
           <div
             style={{
+              display: "flex",
               fontSize: "62px",
               fontWeight: 900,
               lineHeight: 1.08,
               color: "#ffffff",
             }}
           >
-            Modélise ton style d&apos;échecs. Partage ton double IA.
+            Model your chess style. Share your playable AI twin.
           </div>
-          <div style={{ fontSize: "26px", color: "#94a3b8", lineHeight: 1.4 }}>
-            Arbre d&apos;ouvertures probabiliste, vecteur de style sur 5 axes (agressivité, précision, solidité, risque, cadence) et défis publics.
+          <div style={{ display: "flex", fontSize: "26px", color: "#94a3b8", lineHeight: 1.4 }}>
+            Probabilistic OpeningTrie, 5-axis StyleVector (aggression, solidity, precision, complexity, speed) and public challenge arenas.
           </div>
         </div>
 
@@ -72,11 +73,11 @@ export default async function Image() {
             color: "#10b981",
           }}
         >
-          <span>1. Ouvertures (OpeningTrie)</span>
+          <span>1. Openings (OpeningTrie)</span>
           <span>•</span>
-          <span>2. Vecteur 5 Axes (Multi-PV)</span>
+          <span>2. 5-Axis Vector (Multi-PV)</span>
           <span>•</span>
-          <span>3. Défi Public (/bot/slug)</span>
+          <span>3. Public Challenge (/bot/slug)</span>
         </div>
       </div>
     ),

@@ -5,12 +5,14 @@ import Link from "next/link";
 import { Chessboard } from "react-chessboard";
 import type { Square } from "chess.js";
 import { useSession } from "@/components/SessionProvider";
+import { useLanguage } from "@/components/LanguageProvider";
 import { BlunderTrainerPanel } from "@/components/BlunderTrainerPanel";
 import { STYLE_PRESET_PACKS, StylePresetPack } from "@/lib/sample-pgns";
 import { parseAndAnalyzePgn, splitMultiPgn } from "@/lib/pgn-importer";
 import { resolveMoveComparison } from "@/lib/chess-engine";
 import { extractBlunderPuzzlesFromGames } from "@/lib/blunder-trainer";
 import { buildAnnotatedPgn } from "@/lib/pgn-exporter";
+import { localizeArchetype } from "@/lib/i18n";
 import type {
   GameSummaryStats,
   MoveClassification,
@@ -32,26 +34,38 @@ interface StoredGameDTO {
   createdAt: string;
 }
 
-const BADGE_MAP: Record<MoveClassification, { label: string; cls: string }> = {
-  book: { label: "Théorie", cls: "bg-sky-500/15 text-sky-300 border-slate-700" },
+const BADGE_MAP: Record<
+  MoveClassification,
+  { en: string; fr: string; cls: string }
+> = {
+  book: {
+    en: "Book",
+    fr: "Théorie",
+    cls: "bg-sky-500/15 text-sky-300 border-slate-700",
+  },
   best: {
-    label: "Meilleur",
+    en: "Best",
+    fr: "Meilleur",
     cls: "bg-emerald-500/15 text-emerald-300 border-slate-700",
   },
   good: {
-    label: "Bon coup",
+    en: "Good",
+    fr: "Bon coup",
     cls: "bg-teal-500/15 text-teal-300 border-slate-700",
   },
   inaccuracy: {
-    label: "Imprécision ?!",
+    en: "Inaccuracy ?!",
+    fr: "Imprécision ?!",
     cls: "bg-amber-500/15 text-amber-300 border-slate-700",
   },
   mistake: {
-    label: "Erreur ?",
+    en: "Mistake ?",
+    fr: "Erreur ?",
     cls: "bg-orange-500/15 text-orange-300 border-slate-700",
   },
   blunder: {
-    label: "Gaffe ??",
+    en: "Blunder ??",
+    fr: "Gaffe ??",
     cls: "bg-rose-500/15 text-rose-300 border-slate-700",
   },
 };
@@ -60,6 +74,7 @@ const INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export default function GamesAndImportPage() {
   const { refreshSession } = useSession();
+  const { locale, tx } = useLanguage();
 
   const [games, setGames] = useState<StoredGameDTO[]>([]);
   const [loadingGames, setLoadingGames] = useState<boolean>(true);
@@ -291,12 +306,18 @@ export default function GamesAndImportPage() {
       await fetchGames();
       setImportMessage({
         type: "success",
-        text: `${importedCount} parties du « ${pack.name} » analysées et ajoutées à ton profil.`,
+        text: tx(
+          `${importedCount} games from "${pack.name}" analyzed and added to your profile.`,
+          `${importedCount} parties du « ${pack.nameFr} » analysées et ajoutées à ton profil.`
+        ),
       });
     } catch {
       setImportMessage({
         type: "error",
-        text: "Erreur lors du chargement du pack de calibration.",
+        text: tx(
+          "Error loading calibration preset pack.",
+          "Erreur lors du chargement du pack de calibration."
+        ),
       });
     } finally {
       setImporting(false);
@@ -334,7 +355,10 @@ export default function GamesAndImportPage() {
       if (successCount === 0) {
         setImportMessage({
           type: "error",
-          text: "Aucune partie PGN valide (minimum 2 coups complets) n'a pu être extraite.",
+          text: tx(
+            "No valid PGN game (minimum 2 full moves) could be extracted.",
+            "Aucune partie PGN valide (minimum 2 coups complets) n'a pu être extraite."
+          ),
         });
       } else {
         setRawPgnInput("");
@@ -342,13 +366,16 @@ export default function GamesAndImportPage() {
         await fetchGames();
         setImportMessage({
           type: "success",
-          text: `${successCount} partie(s) PGN analysée(s) et enregistrée(s).`,
+          text: tx(
+            `${successCount} PGN game(s) analyzed and saved.`,
+            `${successCount} partie(s) PGN analysée(s) et enregistrée(s).`
+          ),
         });
       }
     } catch {
       setImportMessage({
         type: "error",
-        text: "Erreur lors de l'import PGN.",
+        text: tx("Error importing PGN.", "Erreur lors de l'import PGN."),
       });
     } finally {
       setImporting(false);
@@ -455,30 +482,39 @@ export default function GamesAndImportPage() {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-arena-900 p-6">
         <div>
           <h1 className="text-xl font-bold text-white">
-            Laboratoire de Parties &amp; Importation Rapide
+            {tx(
+              "Games Lab & Fast Import",
+              "Laboratoire de Parties & Importation Rapide"
+            )}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-400">
-            Inspecte la télémétrie de tes parties ou alimente ton Clone IA via
-            nos Packs de Style, PGN ou Lichess.
+            {tx(
+              "Inspect your game telemetry or feed your AI Clone via Lichess, Chess.com, Style Packs, or raw PGN.",
+              "Inspecte la télémétrie de tes parties ou alimente ton Clone IA via nos Packs de Style, PGN ou Lichess."
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-4 rounded-lg border border-slate-800 bg-arena-950 px-4 py-2 font-mono text-xs">
             <div>
-              <span className="text-slate-400">Parties : </span>
+              <span className="text-slate-400">{tx("Games: ", "Parties : ")}</span>
               <strong className="text-white">{games.length}</strong>
             </div>
             <div className="h-3 w-px bg-slate-800" />
             <div>
-              <span className="text-slate-400">Précision moy. : </span>
+              <span className="text-slate-400">
+                {tx("Avg Precision: ", "Précision moy. : ")}
+              </span>
               <strong className="text-emerald-400">
                 {globalStats.accuracy}%
               </strong>
             </div>
             <div className="h-3 w-px bg-slate-800" />
             <div>
-              <span className="text-slate-400">Agressivité : </span>
+              <span className="text-slate-400">
+                {tx("Aggression: ", "Agressivité : ")}
+              </span>
               <strong className="text-rose-400">
                 {globalStats.aggression}
               </strong>
@@ -490,7 +526,10 @@ export default function GamesAndImportPage() {
               href="/clone"
               className="rounded-md bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
-              Générer / Mettre à jour mon Clone IA →
+              {tx(
+                "Generate / Update my AI Clone →",
+                "Générer / Mettre à jour mon Clone IA →"
+              )}
             </Link>
           )}
         </div>
@@ -501,10 +540,16 @@ export default function GamesAndImportPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <h2 className="text-sm font-bold text-white">
-              Import Automatique &amp; Alimentation du Clone IA
+              {tx(
+                "Automatic Import & AI Clone Calibration",
+                "Import Automatique & Alimentation du Clone IA"
+              )}
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Aspire directement tes parties publiques depuis Lichess ou Chess.com avec leurs temps de réflexion réels (%clk).
+              {tx(
+                "Fetch your public games directly from Lichess or Chess.com with real per-move thinking times (%clk).",
+                "Aspire directement tes parties publiques depuis Lichess ou Chess.com avec leurs temps de réflexion réels (%clk)."
+              )}
             </p>
           </div>
 
@@ -535,7 +580,7 @@ export default function GamesAndImportPage() {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              Packs de Style (1-Clic)
+              {tx("Style Packs (1-Click)", "Packs de Style (1-Clic)")}
             </button>
             <button
               type="button"
@@ -549,17 +594,17 @@ export default function GamesAndImportPage() {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              Coller PGN
+              {tx("Paste PGN", "Coller PGN")}
             </button>
           </div>
         </div>
 
         {importMessage && (
           <div
-            className={`mt-4 rounded-lg border px-4 py-3 text-xs font-medium ${
+            className={`mt-4 rounded-lg border border-slate-700 px-4 py-3 text-xs font-medium ${
               importMessage.type === "success"
-                ? "border-slate-700 bg-emerald-500/10 text-emerald-300"
-                : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                ? "bg-emerald-500/10 text-emerald-300"
+                : "bg-rose-500/10 text-rose-300"
             }`}
           >
             {importMessage.text}
@@ -571,15 +616,20 @@ export default function GamesAndImportPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                  CLONE SYNCHRONISÉ
+                  {tx("CLONE SYNCED", "CLONE SYNCHRONISÉ")}
                 </span>
                 <span className="text-sm font-bold text-white">
-                  Archétype détecté : {syncedBotResult.archetype}
+                  {tx("Detected archetype:", "Archétype détecté :")}{" "}
+                  {localizeArchetype(syncedBotResult.archetype, locale)}
                 </span>
               </div>
               <p className="mt-1 font-mono text-xs text-slate-400">
-                ELO estimé : ~{syncedBotResult.estimatedElo} • Basé sur{" "}
-                {syncedBotResult.gamesAnalyzed} partie(s) analysée(s)
+                {tx("Estimated ELO:", "ELO estimé :")} ~
+                {syncedBotResult.estimatedElo} •{" "}
+                {tx(
+                  `Based on ${syncedBotResult.gamesAnalyzed} analyzed game(s)`,
+                  `Basé sur ${syncedBotResult.gamesAnalyzed} partie(s) analysée(s)`
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -587,13 +637,13 @@ export default function GamesAndImportPage() {
                 href="/clone"
                 className="rounded-md border border-slate-700 bg-arena-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-600 hover:text-white"
               >
-                Inspecter le Radar 5D →
+                {tx("Inspect 5D Radar →", "Inspecter le Radar 5D →")}
               </Link>
               <Link
                 href={`/bot/${syncedBotResult.slug}`}
                 className="rounded-md bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
-                Affronter ce Clone →
+                {tx("Challenge this Clone →", "Affronter ce Clone →")}
               </Link>
             </div>
           </div>
@@ -607,7 +657,7 @@ export default function GamesAndImportPage() {
                 {/* Platform Selector */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Plateforme source
+                    {tx("Source platform", "Plateforme source")}
                   </label>
                   <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-800 bg-arena-950 p-1">
                     <button
@@ -638,7 +688,10 @@ export default function GamesAndImportPage() {
                 {/* Username Input */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Pseudo public {extPlatform === "lichess" ? "Lichess" : "Chess.com"}
+                    {tx(
+                      `Public ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} username`,
+                      `Pseudo public ${extPlatform === "lichess" ? "Lichess" : "Chess.com"}`
+                    )}
                   </label>
                   <input
                     type="text"
@@ -647,8 +700,8 @@ export default function GamesAndImportPage() {
                     onChange={(e) => setExtUsername(e.target.value)}
                     placeholder={
                       extPlatform === "lichess"
-                        ? "Ex: EricRosen, DrNykterstein..."
-                        : "Ex: Hikaru, GothamChess..."
+                        ? "e.g. EricRosen, DrNykterstein..."
+                        : "e.g. Hikaru, GothamChess..."
                     }
                     className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3.5 py-2 text-sm text-white focus:border-emerald-600 focus:outline-none"
                   />
@@ -657,7 +710,7 @@ export default function GamesAndImportPage() {
                 {/* Cadence Filter */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Cadence de jeu
+                    {tx("Time control", "Cadence de jeu")}
                   </label>
                   <select
                     value={extPerfType}
@@ -668,27 +721,27 @@ export default function GamesAndImportPage() {
                     }
                     className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3 py-2 text-xs font-semibold text-slate-200 focus:border-emerald-600 focus:outline-none"
                   >
-                    <option value="all">Toutes cadences</option>
-                    <option value="blitz">Blitz uniquement</option>
-                    <option value="rapid">Rapide uniquement</option>
-                    <option value="bullet">Bullet uniquement</option>
+                    <option value="all">{tx("All speeds", "Toutes cadences")}</option>
+                    <option value="blitz">{tx("Blitz only", "Blitz uniquement")}</option>
+                    <option value="rapid">{tx("Rapid only", "Rapide uniquement")}</option>
+                    <option value="bullet">{tx("Bullet only", "Bullet uniquement")}</option>
                   </select>
                 </div>
 
                 {/* Number of Games */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Volume
+                    {tx("Games count", "Volume")}
                   </label>
                   <select
                     value={extMaxGames}
                     onChange={(e) => setExtMaxGames(Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs font-semibold text-slate-200 focus:border-emerald-600 focus:outline-none"
                   >
-                    <option value={4}>4 parties</option>
-                    <option value={6}>6 parties</option>
-                    <option value={10}>10 parties</option>
-                    <option value={15}>15 parties</option>
+                    <option value={4}>4 {tx("games", "parties")}</option>
+                    <option value={6}>6 {tx("games", "parties")}</option>
+                    <option value={10}>10 {tx("games", "parties")}</option>
+                    <option value={15}>15 {tx("games", "parties")}</option>
                   </select>
                 </div>
               </div>
@@ -702,9 +755,14 @@ export default function GamesAndImportPage() {
                     className="h-4 w-4 rounded border-slate-700 bg-arena-950 text-emerald-500 focus:ring-0"
                   />
                   <span>
-                    Générer et synchroniser automatiquement mon{" "}
-                    <strong className="text-white">Clone IA</strong> après
-                    l&apos;import
+                    {tx(
+                      "Automatically generate and sync my ",
+                      "Générer et synchroniser automatiquement mon "
+                    )}
+                    <strong className="text-white">
+                      {tx("AI Clone", "Clone IA")}
+                    </strong>
+                    {tx(" after import", " après l'import")}
                   </span>
                 </label>
 
@@ -714,12 +772,14 @@ export default function GamesAndImportPage() {
                   className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   {importing
-                    ? `Aspiration ${
-                        extPlatform === "lichess" ? "Lichess" : "Chess.com"
-                      } en cours...`
-                    : `Importer depuis ${
-                        extPlatform === "lichess" ? "Lichess" : "Chess.com"
-                      } & Cloner`}
+                    ? tx(
+                        `Fetching ${extPlatform === "lichess" ? "Lichess" : "Chess.com"}...`,
+                        `Aspiration ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} en cours...`
+                      )
+                    : tx(
+                        `Import from ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} & Clone`,
+                        `Importer depuis ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} & Cloner`
+                      )}
                 </button>
               </div>
             </form>
@@ -727,7 +787,10 @@ export default function GamesAndImportPage() {
             {/* Quick Test Profiles */}
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3.5 text-xs">
               <span className="text-slate-400 font-medium">
-                Tester en 1 clic avec un profil public :
+                {tx(
+                  "Try 1-click import with a public player:",
+                  "Tester en 1 clic avec un profil public :"
+                )}
               </span>
               {[
                 { platform: "lichess" as const, user: "EricRosen", tag: "Lichess" },
@@ -764,16 +827,16 @@ export default function GamesAndImportPage() {
               >
                 <div>
                   <span className="inline-block rounded border border-slate-700 bg-arena-900 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                    {pack.badge}
+                    {locale === "fr" ? pack.badgeFr : pack.badge}
                   </span>
                   <h3 className="mt-2.5 text-base font-bold text-white">
-                    {pack.name}
+                    {locale === "fr" ? pack.nameFr : pack.name}
                   </h3>
                   <p className="text-xs font-medium text-slate-300 mt-0.5">
-                    {pack.subtitle}
+                    {locale === "fr" ? pack.subtitleFr : pack.subtitle}
                   </p>
                   <p className="mt-2 text-xs text-slate-400 leading-relaxed">
-                    {pack.description}
+                    {locale === "fr" ? pack.descriptionFr : pack.description}
                   </p>
                 </div>
 
@@ -784,8 +847,8 @@ export default function GamesAndImportPage() {
                   className="mt-4 w-full rounded-md border border-slate-700 bg-arena-900 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950 transition-colors disabled:opacity-50"
                 >
                   {importing
-                    ? "Analyse en cours..."
-                    : "Injecter ces 3 parties"}
+                    ? tx("Analyzing...", "Analyse en cours...")
+                    : tx("Inject these 3 games", "Injecter ces 3 parties")}
                 </button>
               </div>
             ))}
@@ -797,12 +860,14 @@ export default function GamesAndImportPage() {
           <form onSubmit={handleManualPgnImport} className="mt-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="text-xs font-semibold text-slate-300">
-                Colle un ou plusieurs PGN complets (jusqu&apos;à 8 parties d&apos;un
-                coup) :
+                {tx(
+                  "Paste one or more full PGNs (up to 8 games at once):",
+                  "Colle un ou plusieurs PGN complets (jusqu'à 8 parties d'un coup) :"
+                )}
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-400">
-                  Couleur jouée par toi :
+                  {tx("Color you played:", "Couleur jouée par toi :")}
                 </span>
                 <button
                   type="button"
@@ -813,7 +878,7 @@ export default function GamesAndImportPage() {
                       : "bg-arena-950 text-slate-400 border border-slate-800"
                   }`}
                 >
-                  Blancs
+                  {tx("White", "Blancs")}
                 </button>
                 <button
                   type="button"
@@ -824,7 +889,7 @@ export default function GamesAndImportPage() {
                       : "bg-arena-950 text-slate-400 border border-slate-800"
                   }`}
                 >
-                  Noirs
+                  {tx("Black", "Noirs")}
                 </button>
               </div>
             </div>
@@ -845,8 +910,8 @@ export default function GamesAndImportPage() {
                 className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
               >
                 {importing
-                  ? "Analyse télémétrique..."
-                  : "Analyser & Importer le PGN"}
+                  ? tx("Analyzing telemetry...", "Analyse télémétrique...")
+                  : tx("Analyze & Import PGN", "Analyser & Importer le PGN")}
               </button>
             </div>
           </form>
@@ -865,7 +930,7 @@ export default function GamesAndImportPage() {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            Inspecteur de Parties ({games.length})
+            {tx(`Game Inspector (${games.length})`, `Inspecteur de Parties (${games.length})`)}
           </button>
           <button
             type="button"
@@ -876,14 +941,23 @@ export default function GamesAndImportPage() {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            Entraîneur : Corriger mes Gaffes ({blunderPuzzles.length})
+            {tx(
+              `Blunder Trainer (${blunderPuzzles.length})`,
+              `Entraîneur : Corriger mes Gaffes (${blunderPuzzles.length})`
+            )}
           </button>
         </div>
 
         <span className="font-mono text-xs text-slate-400">
           {labViewMode === "trainer"
-            ? `${puzzleSolvedIds.length} / ${blunderPuzzles.length} défis corrigés`
-            : "Clique sur une partie pour rejouer chaque coup"}
+            ? tx(
+                `${puzzleSolvedIds.length} / ${blunderPuzzles.length} puzzles solved`,
+                `${puzzleSolvedIds.length} / ${blunderPuzzles.length} défis corrigés`
+              )
+            : tx(
+                "Click a game to replay every move",
+                "Clique sur une partie pour rejouer chaque coup"
+              )}
         </span>
       </div>
 
@@ -899,12 +973,20 @@ export default function GamesAndImportPage() {
       ) : games.length === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-arena-900 p-12 text-center">
           <h3 className="text-base font-bold text-white">
-            Aucune partie enregistrée pour le moment
+            {tx("No games recorded yet", "Aucune partie enregistrée pour le moment")}
           </h3>
           <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">
-            Joue contre l&apos;IA dans l&apos;Arène ou clique sur un des{" "}
-            <strong className="text-emerald-300">Packs de Style 1-Clic</strong>{" "}
-            ci-dessus pour tester immédiatement le moteur de clonage.
+            {tx(
+              "Play against the AI in the Arena or click one of the ",
+              "Joue contre l'IA dans l'Arène ou clique sur un des "
+            )}
+            <strong className="text-emerald-300">
+              {tx("1-Click Style Packs", "Packs de Style 1-Clic")}
+            </strong>
+            {tx(
+              " above to test the cloning engine right away.",
+              " ci-dessus pour tester immédiatement le moteur de clonage."
+            )}
           </p>
         </div>
       ) : (
@@ -933,7 +1015,7 @@ export default function GamesAndImportPage() {
                           #{games.length - idx}
                         </span>
                         <h4 className="text-sm font-bold text-white">
-                          {g.openingName || "Partie d'échecs"}
+                          {g.openingName || tx("Chess Game", "Partie d'échecs")}
                         </h4>
                         <span className="rounded border border-slate-700 bg-arena-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                           {g.source === "lichess_import"
@@ -942,15 +1024,18 @@ export default function GamesAndImportPage() {
                               ? "Chess.com"
                               : g.source === "pgn_import"
                                 ? "PGN"
-                                : "Arène IA"}
+                                : tx("AI Arena", "Arène IA")}
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-slate-400">
-                        Couleur :{" "}
+                        {tx("Color:", "Couleur :")}{" "}
                         <strong className="text-slate-200">
-                          {g.playerColor === "w" ? "Blancs" : "Noirs"}
+                          {g.playerColor === "w"
+                            ? tx("White", "Blancs")
+                            : tx("Black", "Noirs")}
                         </strong>{" "}
-                        • {g.movesCount} coups • Résultat :{" "}
+                        • {g.movesCount} {tx("moves", "coups")} •{" "}
+                        {tx("Result:", "Résultat :")}{" "}
                         <strong className="text-slate-200">{g.result}</strong>
                       </p>
                     </div>
@@ -962,28 +1047,34 @@ export default function GamesAndImportPage() {
                         handleDeleteGame(g.id);
                       }}
                       className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
-                      title="Supprimer cette partie"
+                      title={tx("Delete this game", "Supprimer cette partie")}
                     >
-                      Supprimer
+                      {tx("Delete", "Supprimer")}
                     </button>
                   </div>
 
                   {/* Mini Metrics Bar */}
                   <div className="mt-3 grid grid-cols-3 gap-2 pt-3 border-t border-slate-800 text-center text-[11px]">
                     <div className="rounded bg-arena-950 py-1.5 px-2">
-                      <span className="text-slate-400 block">Précision</span>
+                      <span className="text-slate-400 block">
+                        {tx("Precision", "Précision")}
+                      </span>
                       <strong className="font-mono text-emerald-400">
                         {g.summaryStats?.accuracyPercent ?? 80}%
                       </strong>
                     </div>
                     <div className="rounded bg-arena-950 py-1.5 px-2">
-                      <span className="text-slate-400 block">Agressivité</span>
+                      <span className="text-slate-400 block">
+                        {tx("Aggression", "Agressivité")}
+                      </span>
                       <strong className="font-mono text-rose-400">
                         {g.summaryStats?.aggressionScore ?? 50}
                       </strong>
                     </div>
                     <div className="rounded bg-arena-950 py-1.5 px-2">
-                      <span className="text-slate-400 block">Solidité</span>
+                      <span className="text-slate-400 block">
+                        {tx("Solidity", "Solidité")}
+                      </span>
                       <strong className="font-mono text-sky-400">
                         {g.summaryStats?.solidityScore ?? 50}
                       </strong>
@@ -1000,11 +1091,14 @@ export default function GamesAndImportPage() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
                 <div>
                   <h3 className="text-sm font-bold text-white">
-                    Inspecteur Télémétrique : {selectedGame.openingName}
+                    {tx("Telemetry Inspector:", "Inspecteur Télémétrique :")}{" "}
+                    {selectedGame.openingName}
                   </h3>
                   <p className="font-mono text-xs text-slate-400">
-                    ACPL : {selectedGame.summaryStats?.acpl ?? 0} cp • Gaffes :{" "}
-                    {selectedGame.summaryStats?.blundersCount ?? 0} • Erreurs :{" "}
+                    ACPL : {selectedGame.summaryStats?.acpl ?? 0} cp •{" "}
+                    {tx("Blunders:", "Gaffes :")}{" "}
+                    {selectedGame.summaryStats?.blundersCount ?? 0} •{" "}
+                    {tx("Mistakes:", "Erreurs :")}{" "}
                     {selectedGame.summaryStats?.mistakesCount ?? 0}
                   </p>
                 </div>
@@ -1015,9 +1109,12 @@ export default function GamesAndImportPage() {
                     type="button"
                     onClick={handleExportSelectedPgn}
                     className="rounded-lg border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-slate-800"
-                    title="Télécharger le fichier PGN enrichi avec les évaluations moteur"
+                    title={tx(
+                      "Download PGN enriched with engine evaluations",
+                      "Télécharger le fichier PGN enrichi avec les évaluations moteur"
+                    )}
                   >
-                    Exporter PGN annoté (.pgn)
+                    {tx("Export Annotated PGN (.pgn)", "Exporter PGN annoté (.pgn)")}
                   </button>
                   <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-arena-950 p-1 font-mono text-xs">
                   <button
@@ -1081,7 +1178,7 @@ export default function GamesAndImportPage() {
                     <div className="mb-3 rounded-lg border border-slate-800 bg-arena-950 p-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-white font-mono">
-                          Coup {currentReplayMove.moveNumber}
+                          {tx("Move", "Coup")} {currentReplayMove.moveNumber}
                           {currentReplayMove.color === "w" ? "." : "..."}{" "}
                           {currentReplayMove.san}
                         </span>
@@ -1090,17 +1187,20 @@ export default function GamesAndImportPage() {
                             BADGE_MAP[currentReplayMove.classification].cls
                           }`}
                         >
-                          {BADGE_MAP[currentReplayMove.classification].label}
+                          {locale === "fr"
+                            ? BADGE_MAP[currentReplayMove.classification].fr
+                            : BADGE_MAP[currentReplayMove.classification].en}
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
                         <span className="text-slate-400">
-                          Perte : {currentReplayMove.cpLoss} cp • Temps :{" "}
+                          {tx("Loss:", "Perte :")} {currentReplayMove.cpLoss} cp •{" "}
+                          {tx("Time:", "Temps :")}{" "}
                           {(currentReplayMove.timeSpentMs / 1000).toFixed(1)}s
                         </span>
                         {currentReplayComparison?.isSuboptimal ? (
                           <span className="text-emerald-400">
-                            Meilleur :{" "}
+                            {tx("Best:", "Meilleur :")}{" "}
                             <strong>{currentReplayComparison.bestSan}</strong>
                           </span>
                         ) : (
@@ -1134,7 +1234,7 @@ export default function GamesAndImportPage() {
                           <span
                             className={`rounded border px-1.5 py-0.5 text-[10px] ${b.cls}`}
                           >
-                            {b.label}
+                            {locale === "fr" ? b.fr : b.en}
                           </span>
                         </button>
                       );

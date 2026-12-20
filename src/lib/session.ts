@@ -127,7 +127,7 @@ export async function createGuestUserInDb() {
   // 6 random bytes = 48 bits of entropy (2.8e14 combinations) to prevent collisions
   const suffix = crypto.randomBytes(6).toString("hex");
   const username = `guest_${suffix}`;
-  const displayName = `Joueur #${suffix.slice(0, 6).toUpperCase()}`;
+  const displayName = `Player #${suffix.slice(0, 6).toUpperCase()}`;
 
   return prisma.user.create({
     data: {

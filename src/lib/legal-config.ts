@@ -1,12 +1,12 @@
 export const LEGAL_CONFIG = {
   editorName:
     process.env.NEXT_PUBLIC_LEGAL_EDITOR ||
-    "P-Chess (Projet logiciel indépendant, usage non commercial)",
+    "P-Chess (Independent software project, non-commercial use)",
   editorAddress:
     process.env.NEXT_PUBLIC_LEGAL_ADDRESS ||
-    "France (coordonnées complètes sur demande par e-mail)",
+    "France (full contact details available on request via email)",
   publicationDirector:
-    process.env.NEXT_PUBLIC_LEGAL_DIRECTOR || "Équipe P-Chess",
+    process.env.NEXT_PUBLIC_LEGAL_DIRECTOR || "P-Chess Team",
   contactEmail:
     process.env.NEXT_PUBLIC_LEGAL_EMAIL || "contact@p-chess.app",
   dpoEmail:
@@ -16,5 +16,5 @@ export const LEGAL_CONFIG = {
   hostName: process.env.NEXT_PUBLIC_LEGAL_HOST_NAME || "Vercel Inc.",
   hostAddress:
     process.env.NEXT_PUBLIC_LEGAL_HOST_ADDRESS ||
-    "440 N Barranca Ave #4133, Covina, CA 91723, États-Unis",
+    "440 N Barranca Ave #4133, Covina, CA 91723, United States",
 };

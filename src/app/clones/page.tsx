@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useLanguage } from "@/components/LanguageProvider";
+import { localizeArchetype, localizeBotName } from "@/lib/i18n";
 import type { StyleVector } from "@/types/chess";
 
 interface DirectoryBotItem {
@@ -35,16 +37,18 @@ const STYLE_AXES: Array<{
     StyleVector,
     "aggression" | "solidity" | "precision" | "complexity" | "speed"
   >;
-  label: string;
+  labelEn: string;
+  labelFr: string;
 }> = [
-  { key: "aggression", label: "AGR" },
-  { key: "solidity", label: "SOL" },
-  { key: "precision", label: "PRE" },
-  { key: "complexity", label: "CPX" },
-  { key: "speed", label: "CAD" },
+  { key: "aggression", labelEn: "AGG", labelFr: "AGR" },
+  { key: "solidity", labelEn: "SOL", labelFr: "SOL" },
+  { key: "precision", labelEn: "PRE", labelFr: "PRE" },
+  { key: "complexity", labelEn: "CPX", labelFr: "CPX" },
+  { key: "speed", labelEn: "SPD", labelFr: "CAD" },
 ];
 
 export default function PublicClonesDirectoryPage() {
+  const { locale, tx } = useLanguage();
   const [bots, setBots] = useState<DirectoryBotItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -60,13 +64,26 @@ export default function PublicClonesDirectoryPage() {
       .then(({ ok, data }) => {
         if (!active) return;
         if (!ok) {
-          setErrorMsg(data.error || "Impossible de charger l'annuaire.");
+          setErrorMsg(
+            data.error ||
+              tx(
+                "Unable to load the public directory.",
+                "Impossible de charger l'annuaire."
+              )
+          );
         } else {
           setBots(Array.isArray(data.publicBots) ? data.publicBots : []);
         }
       })
       .catch(() => {
-        if (active) setErrorMsg("Erreur réseau lors du chargement de l'annuaire.");
+        if (active) {
+          setErrorMsg(
+            tx(
+              "Network error while loading the directory.",
+              "Erreur réseau lors du chargement de l'annuaire."
+            )
+          );
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -75,7 +92,7 @@ export default function PublicClonesDirectoryPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [tx]);
 
   const archetypes = useMemo(() => {
     const set = new Set<string>();
@@ -92,10 +109,14 @@ export default function PublicClonesDirectoryPage() {
         return false;
       }
       if (!q) return true;
+      const localizedArch = localizeArchetype(b.archetype, locale).toLowerCase();
+      const localizedName = localizeBotName(b.botName, locale).toLowerCase();
       return (
         b.botName.toLowerCase().includes(q) ||
+        localizedName.includes(q) ||
         b.ownerDisplayName.toLowerCase().includes(q) ||
         b.archetype.toLowerCase().includes(q) ||
+        localizedArch.includes(q) ||
         b.slug.toLowerCase().includes(q)
       );
     });
@@ -112,7 +133,7 @@ export default function PublicClonesDirectoryPage() {
       }
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [bots, searchQuery, selectedArchetype, sortBy]);
+  }, [bots, locale, searchQuery, selectedArchetype, sortBy]);
 
   const aggregateStats = useMemo(() => {
     const totalClones = bots.length;
@@ -136,11 +157,16 @@ export default function PublicClonesDirectoryPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-white">
-              Annuaire &amp; Classement des Clones Publics
+              {tx(
+                "Public Clones Directory & Leaderboard",
+                "Annuaire & Classement des Clones Publics"
+              )}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-400">
-              Affronte les doubles comportementaux publiés par la communauté et
-              compare ton StyleVector au leur.
+              {tx(
+                "Challenge behavioral chess twins published by the community and compare your StyleVector against theirs.",
+                "Affronte les doubles comportementaux publiés par la communauté et compare ton StyleVector au leur."
+              )}
             </p>
           </div>
 
@@ -148,7 +174,7 @@ export default function PublicClonesDirectoryPage() {
             href="/clone"
             className="rounded-md bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
           >
-            Calibrer &amp; Publier mon Clone →
+            {tx("Calibrate & Publish My Clone →", "Calibrer & Publier mon Clone →")}
           </Link>
         </div>
 
@@ -157,19 +183,25 @@ export default function PublicClonesDirectoryPage() {
             <div className="font-mono text-xl font-bold text-white">
               {aggregateStats.totalClones}
             </div>
-            <div className="text-[11px] text-slate-400">Clones publics</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Public Clones", "Clones publics")}
+            </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-arena-950 px-4 py-3">
             <div className="font-mono text-xl font-bold text-emerald-400">
               {aggregateStats.totalChallenges}
             </div>
-            <div className="text-[11px] text-slate-400">Défis homologués</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Recorded Challenges", "Défis homologués")}
+            </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-arena-950 px-4 py-3">
             <div className="font-mono text-xl font-bold text-amber-400">
               {aggregateStats.avgElo > 0 ? `~${aggregateStats.avgElo}` : "N/A"}
             </div>
-            <div className="text-[11px] text-slate-400">ELO moyen</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Average ELO", "ELO moyen")}
+            </div>
           </div>
         </div>
       </div>
@@ -181,21 +213,32 @@ export default function PublicClonesDirectoryPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Rechercher un clone, un créateur, un archétype ou un slug..."
+            placeholder={tx(
+              "Search a clone, creator, archetype, or slug...",
+              "Rechercher un clone, un créateur, un archétype ou un slug..."
+            )}
             className="flex-1 min-w-[240px] rounded-md border border-slate-700 bg-arena-950 px-3.5 py-2 text-xs text-white focus:border-emerald-600 focus:outline-none"
           />
 
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-400">Trier par :</span>
+            <span className="text-xs text-slate-400">
+              {tx("Sort by:", "Trier par :")}
+            </span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortKey)}
               className="rounded-md border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs font-semibold text-emerald-300 focus:border-emerald-600 focus:outline-none"
             >
-              <option value="elo">ELO Estimé</option>
-              <option value="challenges">Défis Joués</option>
-              <option value="winrate">Taux Victoire Clone</option>
-              <option value="recent">Récemment Calibrés</option>
+              <option value="elo">{tx("Estimated ELO", "ELO Estimé")}</option>
+              <option value="challenges">
+                {tx("Challenges Played", "Défis Joués")}
+              </option>
+              <option value="winrate">
+                {tx("Clone Win Rate", "Taux Victoire Clone")}
+              </option>
+              <option value="recent">
+                {tx("Recently Calibrated", "Récemment Calibrés")}
+              </option>
             </select>
           </div>
         </div>
@@ -211,7 +254,7 @@ export default function PublicClonesDirectoryPage() {
                   : "border border-slate-700 bg-arena-950 text-slate-300 hover:text-white"
               }`}
             >
-              Tous ({bots.length})
+              {tx("All", "Tous")} ({bots.length})
             </button>
             {archetypes.map((arch) => (
               <button
@@ -224,7 +267,7 @@ export default function PublicClonesDirectoryPage() {
                     : "border border-slate-700 bg-arena-950 text-slate-300 hover:text-white"
                 }`}
               >
-                {arch}
+                {localizeArchetype(arch, locale)}
               </button>
             ))}
           </div>
@@ -250,17 +293,22 @@ export default function PublicClonesDirectoryPage() {
       ) : filteredBots.length === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-arena-900 p-10 text-center space-y-3">
           <p className="text-sm font-semibold text-white">
-            Aucun Clone public ne correspond à ces critères.
+            {tx(
+              "No public Clones match these criteria.",
+              "Aucun Clone public ne correspond à ces critères."
+            )}
           </p>
           <p className="text-xs text-slate-400">
-            Calibre ton premier Clone IA sur la page Mon Clone IA et active sa
-            visibilité publique pour ouvrir le classement.
+            {tx(
+              "Calibrate your first AI Clone on the My AI Clone page and enable public visibility to join the leaderboard.",
+              "Calibre ton premier Clone IA sur la page Mon Clone IA et active sa visibilité publique pour ouvrir le classement."
+            )}
           </p>
           <Link
             href="/clone"
             className="inline-block rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
           >
-            Créer mon Clone IA
+            {tx("Create my AI Clone", "Créer mon Clone IA")}
           </Link>
         </div>
       ) : (
@@ -278,15 +326,17 @@ export default function PublicClonesDirectoryPage() {
                         #{idx + 1}
                       </span>
                       <span className="rounded border border-slate-700 bg-arena-950 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
-                        {bot.archetype}
+                        {localizeArchetype(bot.archetype, locale)}
                       </span>
                     </div>
                     <h2 className="mt-2 text-lg font-bold text-white">
-                      {bot.botName}
+                      {localizeBotName(bot.botName, locale)}
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Créé par {bot.ownerDisplayName} • {bot.gamesAnalyzed}{" "}
-                      partie(s) • Fidélité {bot.confidence}%
+                      {tx("Created by", "Créé par")} {bot.ownerDisplayName} •{" "}
+                      {bot.gamesAnalyzed}{" "}
+                      {tx("game(s)", "partie(s)")} •{" "}
+                      {tx("Fidelity", "Fidélité")} {bot.confidence}%
                     </p>
                   </div>
 
@@ -300,7 +350,7 @@ export default function PublicClonesDirectoryPage() {
                   </div>
                 </div>
 
-                {bot.bio && (
+                {bot.bio && locale === "fr" && (
                   <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
                     {bot.bio}
                   </p>
@@ -316,7 +366,9 @@ export default function PublicClonesDirectoryPage() {
                     return (
                       <div key={axis.key} className="space-y-1">
                         <div className="flex items-center justify-between font-mono text-[10px]">
-                          <span className="text-slate-400">{axis.label}</span>
+                          <span className="text-slate-400">
+                            {locale === "fr" ? axis.labelFr : axis.labelEn}
+                          </span>
                           <span className="font-bold text-slate-200">{val}</span>
                         </div>
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
@@ -334,17 +386,19 @@ export default function PublicClonesDirectoryPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
                 <div className="flex items-center gap-3 font-mono text-[11px]">
                   <span className="text-slate-400">
-                    Défis :{" "}
+                    {tx("Challenges:", "Défis :")}{" "}
                     <strong className="text-white">
                       {bot.stats.totalChallenges}
                     </strong>
                   </span>
                   <span className="text-emerald-400">
-                    V:{bot.stats.botWins}
+                    {tx("W", "V")}:{bot.stats.botWins}
                   </span>
-                  <span className="text-amber-400">N:{bot.stats.draws}</span>
+                  <span className="text-amber-400">
+                    {tx("D", "N")}:{bot.stats.draws}
+                  </span>
                   <span className="text-rose-400">
-                    D:{bot.stats.challengerWins}
+                    {tx("L", "D")}:{bot.stats.challengerWins}
                   </span>
                   {bot.stats.botWinRatePct !== null && (
                     <span className="rounded bg-arena-950 px-1.5 py-0.5 text-slate-300">
@@ -357,7 +411,7 @@ export default function PublicClonesDirectoryPage() {
                   href={`/bot/${bot.slug}`}
                   className="rounded-md border border-slate-700 bg-arena-950 px-3.5 py-1.5 text-xs font-bold text-amber-300 hover:bg-slate-800"
                 >
-                  Défier ce Clone →
+                  {tx("Challenge this Clone →", "Défier ce Clone →")}
                 </Link>
               </div>
             </div>

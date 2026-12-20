@@ -5,11 +5,22 @@ import Link from "next/link";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { useSession } from "@/components/SessionProvider";
+import { useLanguage } from "@/components/LanguageProvider";
 import { StyleRadarChart } from "@/components/StyleRadarChart";
 import { OpeningTrieExplorer } from "@/components/OpeningTrieExplorer";
 import { CloneDuelArena } from "@/components/CloneDuelArena";
 import type { CloneMoveDecision } from "@/lib/clone-engine";
 import { selectCloneMoveAsync } from "@/lib/chess-worker-client";
+import {
+  extractOwnerNameFromBotName,
+  localizeArchetype,
+  localizeArchetypeSubtitle,
+  localizeBotName,
+  localizeCloneBio,
+  localizeCloneDecisionCommentary,
+  localizeCloneGreeting,
+  localizeTrait,
+} from "@/lib/i18n";
 import type {
   OpeningTrie,
   PersonaConfig,
@@ -42,6 +53,7 @@ export interface BotProfileDTO {
 
 export default function CloneLabPage() {
   const { refreshSession } = useSession();
+  const { locale, tx } = useLanguage();
 
   const [bot, setBot] = useState<BotProfileDTO | null>(null);
   const [gamesCount, setGamesCount] = useState<number>(0);
@@ -73,8 +85,14 @@ export default function CloneLabPage() {
         if (!active || !data) return;
         setBot(data.bot ?? null);
         setGamesCount(data.gamesCount ?? 0);
-        if (data.bot?.personaConfig?.quotes?.greeting?.[0]) {
-          setSparringBubble(data.bot.personaConfig.quotes.greeting[0]);
+        if (data.bot) {
+          setSparringBubble(
+            localizeCloneGreeting(
+              data.bot.botName,
+              data.bot.personaConfig,
+              locale
+            )
+          );
         }
       })
       .catch((err) => {
@@ -86,7 +104,7 @@ export default function CloneLabPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [locale]);
 
   const handleGenerateOrUpdateClone = async () => {
     setGenerating(true);
@@ -95,16 +113,28 @@ export default function CloneLabPage() {
       const res = await fetch("/api/bots", { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || "Impossible de générer le clone");
+        setErrorMsg(
+          data.error ||
+            tx("Unable to generate the AI Clone", "Impossible de générer le clone")
+        );
       } else if (data.bot) {
         setBot(data.bot);
-        if (data.bot.personaConfig?.quotes?.greeting?.[0]) {
-          setSparringBubble(data.bot.personaConfig.quotes.greeting[0]);
-        }
+        setSparringBubble(
+          localizeCloneGreeting(
+            data.bot.botName,
+            data.bot.personaConfig,
+            locale
+          )
+        );
         await refreshSession();
       }
     } catch {
-      setErrorMsg("Erreur réseau lors de la génération du Clone IA.");
+      setErrorMsg(
+        tx(
+          "Network error while generating the AI Clone.",
+          "Erreur réseau lors de la génération du Clone IA."
+        )
+      );
     } finally {
       setGenerating(false);
     }
@@ -163,13 +193,20 @@ export default function CloneLabPage() {
             setSparringFen(sparringChess.fen());
             setLastMove({ from: m.from, to: m.to });
             setCloneDecision(decision);
-            setSparringBubble(decision.commentary);
+            setSparringBubble(
+              localizeCloneDecisionCommentary(
+                decision,
+                extractOwnerNameFromBotName(activeBot.botName),
+                activeBot.styleVector,
+                locale
+              )
+            );
           }
         }
         setCloneThinking(false);
       }, delayMs);
     },
-    [sparringChess, userColor]
+    [locale, sparringChess, userColor]
   );
 
   const resetSparring = (nextUserColor: PlayerColor) => {
@@ -183,8 +220,7 @@ export default function CloneLabPage() {
 
     if (bot) {
       setSparringBubble(
-        bot.personaConfig?.quotes?.greeting?.[0] ??
-          `Prêt à affronter ${bot.botName} ?`
+        localizeCloneGreeting(bot.botName, bot.personaConfig, locale)
       );
       if (nextUserColor === "b") {
         setTimeout(async () => {
@@ -201,7 +237,14 @@ export default function CloneLabPage() {
               setSparringFen(sparringChess.fen());
               setLastMove({ from: m.from, to: m.to });
               setCloneDecision(decision);
-              setSparringBubble(decision.commentary);
+              setSparringBubble(
+                localizeCloneDecisionCommentary(
+                  decision,
+                  extractOwnerNameFromBotName(bot.botName),
+                  bot.styleVector,
+                  locale
+                )
+              );
             }
           }
         }, 250);
@@ -334,12 +377,21 @@ export default function CloneLabPage() {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-arena-900 p-6">
         <div>
           <h1 className="text-xl font-bold text-white">
-            Laboratoire de Clonage IA &amp; Sparring
+            {tx(
+              "AI Cloning Lab & Sparring",
+              "Laboratoire de Clonage IA & Sparring"
+            )}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400">
             {bot
-              ? `Clone calibré sur ${bot.gamesAnalyzed} partie(s) • Confiance algorithmique : ${bot.confidence}%`
-              : `Tu as ${gamesCount} partie(s) enregistrée(s) prêtes pour la modélisation.`}
+              ? tx(
+                  `Clone calibrated on ${bot.gamesAnalyzed} game(s) • Algorithmic confidence: ${bot.confidence}%`,
+                  `Clone calibré sur ${bot.gamesAnalyzed} partie(s) • Confiance algorithmique : ${bot.confidence}%`
+                )
+              : tx(
+                  `You have ${gamesCount} recorded game(s) ready for style modeling.`,
+                  `Tu as ${gamesCount} partie(s) enregistrée(s) prêtes pour la modélisation.`
+                )}
           </p>
         </div>
 
@@ -351,10 +403,13 @@ export default function CloneLabPage() {
             className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
           >
             {generating
-              ? "Synthèse statistique..."
+              ? tx("Synthesizing style...", "Synthèse statistique...")
               : bot
-              ? `Recalibrer mon Clone (${gamesCount} parties)`
-              : "Générer mon Clone IA maintenant"}
+                ? tx(
+                    `Recalibrate my Clone (${gamesCount} games)`,
+                    `Recalibrer mon Clone (${gamesCount} parties)`
+                  )
+                : tx("Generate my AI Clone now", "Générer mon Clone IA maintenant")}
           </button>
 
           {bot && (
@@ -364,13 +419,16 @@ export default function CloneLabPage() {
                 onClick={handleExportCloneJson}
                 className="rounded-md border border-slate-700 bg-arena-950 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300"
               >
-                Exporter ADN (.json)
+                {tx("Export DNA (.json)", "Exporter ADN (.json)")}
               </button>
               <Link
                 href={`/bot/${bot.slug}`}
                 className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
               >
-                Ouvrir la Page de Défi Public →
+                {tx(
+                  "Open Public Challenge Page →",
+                  "Ouvrir la Page de Défi Public →"
+                )}
               </Link>
             </>
           )}
@@ -388,12 +446,21 @@ export default function CloneLabPage() {
       ) : !bot ? (
         <div className="rounded-xl border border-slate-800 bg-arena-900 p-8 sm:p-10 text-center max-w-2xl mx-auto">
           <h2 className="text-xl font-bold text-white">
-            Prêt à générer ton Double d&apos;Échecs ?
+            {tx(
+              "Ready to build your Chess AI Double?",
+              "Prêt à générer ton Double d'Échecs ?"
+            )}
           </h2>
           <p className="mt-2 text-sm text-slate-300 leading-relaxed">
             {gamesCount >= 3
-              ? `Tu as ${gamesCount} parties enregistrées. Clique sur « Générer mon Clone IA maintenant » pour calculer ton StyleVector à 5 axes, ton arbre d'ouvertures et ton archétype.`
-              : `Tu as actuellement ${gamesCount} partie(s). Nous recommandons au moins 3 parties (jouées contre l'IA ou importées en 1 clic sur la page Parties & Import) pour un clonage fidèle.`}
+              ? tx(
+                  `You have ${gamesCount} recorded games. Click "Generate my AI Clone now" to compute your 5-axis StyleVector, opening tree, and archetype.`,
+                  `Tu as ${gamesCount} parties enregistrées. Clique sur « Générer mon Clone IA maintenant » pour calculer ton StyleVector à 5 axes, ton arbre d'ouvertures et ton archétype.`
+                )
+              : tx(
+                  `You currently have ${gamesCount} game(s). We recommend at least 3 games (played in the Arena or imported in 1 click on Games & Import) for faithful style cloning.`,
+                  `Tu as actuellement ${gamesCount} partie(s). Nous recommandons au moins 3 parties (jouées contre l'IA ou importées en 1 clic sur la page Parties & Import) pour un clonage fidèle.`
+                )}
           </p>
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -404,20 +471,26 @@ export default function CloneLabPage() {
                 disabled={generating}
                 className="rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
-                Générer mon Clone avec mes {gamesCount} partie(s)
+                {tx(
+                  `Generate my Clone with ${gamesCount} game(s)`,
+                  `Générer mon Clone avec mes ${gamesCount} partie(s)`
+                )}
               </button>
             )}
             <Link
               href="/games"
               className="rounded-md border border-slate-700 bg-arena-950 px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
             >
-              Importer un Pack de Parties en 1-Clic
+              {tx(
+                "Import a 1-Click Style Pack",
+                "Importer un Pack de Parties en 1-Clic"
+              )}
             </Link>
             <Link
               href="/play"
               className="rounded-md border border-slate-700 bg-arena-950 px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
             >
-              Jouer dans l&apos;Arène
+              {tx("Play in the Arena", "Jouer dans l'Arène")}
             </Link>
           </div>
         </div>
@@ -429,13 +502,16 @@ export default function CloneLabPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <span className="inline-block rounded border border-slate-700 bg-arena-950 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-300">
-                    {bot.personaConfig.archetypeTitle}
+                    {localizeArchetype(bot.personaConfig.archetypeTitle, locale)}
                   </span>
                   <h2 className="mt-2 text-2xl font-bold text-white">
-                    {bot.botName}
+                    {localizeBotName(bot.botName, locale)}
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {bot.personaConfig.archetypeSubtitle}
+                    {localizeArchetypeSubtitle(
+                      bot.personaConfig.archetypeSubtitle,
+                      locale
+                    )}
                   </p>
                 </div>
 
@@ -444,13 +520,13 @@ export default function CloneLabPage() {
                     ~{bot.estimatedElo} ELO
                   </div>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Force Estimée
+                    {tx("Estimated Strength", "Force Estimée")}
                   </div>
                 </div>
               </div>
 
               <p className="mt-4 text-xs sm:text-sm text-slate-300 leading-relaxed rounded-lg bg-arena-950 p-3.5 border border-slate-800">
-                {bot.personaConfig.bio}
+                {localizeCloneBio(bot, locale)}
               </p>
 
               {/* Share Link Box */}
@@ -458,7 +534,10 @@ export default function CloneLabPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-emerald-300">
-                      Lien de Défi Public pour tes Amis
+                      {tx(
+                        "Public Challenge Link for Friends",
+                        "Lien de Défi Public pour tes Amis"
+                      )}
                     </span>
                     <button
                       type="button"
@@ -469,11 +548,17 @@ export default function CloneLabPage() {
                           : "bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700"
                       }`}
                     >
-                      {bot.isPublic ? "PUBLIC (Actif)" : "PRIVÉ (Masqué)"}
+                      {bot.isPublic
+                        ? tx("PUBLIC (Active)", "PUBLIC (Actif)")
+                        : tx("PRIVATE (Hidden)", "PRIVÉ (Masqué)")}
                     </button>
                   </div>
                   <span className="font-mono text-[11px] text-slate-400">
-                    {openingPositionsCount} positions d&apos;ouverture mémorisées
+                    {openingPositionsCount}{" "}
+                    {tx(
+                      "memorized opening positions",
+                      "positions d'ouverture mémorisées"
+                    )}
                   </span>
                 </div>
 
@@ -489,7 +574,9 @@ export default function CloneLabPage() {
                     onClick={handleCopyShareLink}
                     className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
                   >
-                    {copiedLink ? "Copié !" : "Copier le lien"}
+                    {copiedLink
+                      ? tx("Copied!", "Copié !")
+                      : tx("Copy link", "Copier le lien")}
                   </button>
                 </div>
               </div>
@@ -497,11 +584,14 @@ export default function CloneLabPage() {
               {/* 5-Axis Style Radar Chart */}
               <div className="mt-6 flex flex-col items-center border-t border-slate-800 pt-6">
                 <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                  Empreinte Comportementale (StyleVector 5 Axes)
+                  {tx(
+                    "Behavioral Footprint (5-Axis StyleVector)",
+                    "Empreinte Comportementale (StyleVector 5 Axes)"
+                  )}
                 </h3>
                 <StyleRadarChart
                   styleVector={bot.styleVector}
-                  primaryLabel={bot.botName}
+                  primaryLabel={localizeBotName(bot.botName, locale)}
                 />
               </div>
 
@@ -512,7 +602,7 @@ export default function CloneLabPage() {
                     key={trait}
                     className="rounded border border-slate-800 bg-arena-950 px-3 py-1 text-xs font-medium text-slate-300"
                   >
-                    • {trait}
+                    • {localizeTrait(trait, locale)}
                   </span>
                 ))}
               </div>
@@ -537,7 +627,10 @@ export default function CloneLabPage() {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Sparring : Affronter mon Clone
+                {tx(
+                  "Sparring: Play my Clone",
+                  "Sparring : Affronter mon Clone"
+                )}
               </button>
               <button
                 type="button"
@@ -548,7 +641,10 @@ export default function CloneLabPage() {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Duel de Clones : IA vs IA &amp; Radar 5D
+                {tx(
+                  "Clone Duel: Bot vs Bot & 5D Radar",
+                  "Duel de Clones : IA vs IA & Radar 5D"
+                )}
               </button>
             </div>
 
@@ -559,11 +655,16 @@ export default function CloneLabPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
                 <div>
                   <h3 className="text-base font-bold text-white">
-                    Sparring : Affronte ton Propre Clone
+                    {tx(
+                      "Sparring: Face Your Own Clone",
+                      "Sparring : Affronte ton Propre Clone"
+                    )}
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Teste ses réactions d&apos;ouverture et son moteur de
-                    personnalité avant de partager le lien.
+                    {tx(
+                      "Test its opening reactions and personality engine before sharing the link.",
+                      "Teste ses réactions d'ouverture et son moteur de personnalité avant de partager le lien."
+                    )}
                   </p>
                 </div>
 
@@ -577,7 +678,7 @@ export default function CloneLabPage() {
                         : "bg-arena-950 text-slate-400 border border-slate-800"
                     }`}
                   >
-                    Jouer Blancs
+                    {tx("Play White", "Jouer Blancs")}
                   </button>
                   <button
                     type="button"
@@ -588,7 +689,7 @@ export default function CloneLabPage() {
                         : "bg-arena-950 text-slate-400 border border-slate-800"
                     }`}
                   >
-                    Jouer Noirs
+                    {tx("Play Black", "Jouer Noirs")}
                   </button>
                   <button
                     type="button"
@@ -604,20 +705,27 @@ export default function CloneLabPage() {
               <div className="mt-4 rounded-lg border border-slate-800 bg-arena-950 p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-emerald-300">
-                    {bot.botName} ({bot.personaConfig.archetypeTitle})
+                    {localizeBotName(bot.botName, locale)} (
+                    {localizeArchetype(bot.personaConfig.archetypeTitle, locale)})
                   </span>
                   {cloneDecision && (
                     <span className="rounded border border-slate-700 bg-arena-900 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
                       {cloneDecision.source === "opening_book"
-                        ? `Mémoire d'ouverture (${cloneDecision.bookFrequencyPct}%)`
+                        ? tx(
+                            `Opening memory (${cloneDecision.bookFrequencyPct}%)`,
+                            `Mémoire d'ouverture (${cloneDecision.bookFrequencyPct}%)`
+                          )
                         : cloneDecision.source === "human_imprecision"
-                        ? "Imprécision humaine simulée"
-                        : "StyleVector Multi-PV"}
+                          ? tx(
+                              "Simulated human inaccuracy",
+                              "Imprécision humaine simulée"
+                            )
+                          : "StyleVector Multi-PV"}
                     </span>
                   )}
                 </div>
                 <p className="mt-1.5 text-xs sm:text-sm italic text-slate-200">
-                  « {sparringBubble} »
+                  &ldquo;{sparringBubble}&rdquo;
                 </p>
               </div>
 
@@ -642,21 +750,27 @@ export default function CloneLabPage() {
               <div className="mt-6 border-t border-slate-800 pt-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-bold text-slate-300">
-                    Derniers défis de tes amis ({(bot.challenges ?? []).length})
+                    {tx(
+                      `Recent friend challenges (${(bot.challenges ?? []).length})`,
+                      `Derniers défis de tes amis (${(bot.challenges ?? []).length})`
+                    )}
                   </span>
                   <Link
                     href={`/bot/${bot.slug}`}
                     className="text-xs font-semibold text-emerald-400 hover:underline"
                   >
-                    Voir la page publique →
+                    {tx("View public page →", "Voir la page publique →")}
                   </Link>
                 </div>
 
                 {(bot.challenges ?? []).length === 0 ? (
                   <p className="text-xs text-slate-500">
-                    Aucun ami n&apos;a encore relevé le défi. Copie ton lien{" "}
-                    <code className="text-emerald-300">/bot/{bot.slug}</code> et
-                    envoie-le.
+                    {tx(
+                      "No friend has challenged your Clone yet. Copy your link ",
+                      "Aucun ami n'a encore relevé le défi. Copie ton lien "
+                    )}
+                    <code className="text-emerald-300">/bot/{bot.slug}</code>
+                    {tx(" and send it over.", " et envoie-le.")}
                   </p>
                 ) : (
                   <div className="space-y-1.5">
@@ -678,11 +792,11 @@ export default function CloneLabPage() {
                           }`}
                         >
                           {ch.result === "win"
-                            ? "A battu ton clone"
+                            ? tx("Beat your Clone", "A battu ton clone")
                             : ch.result === "loss"
-                            ? "Battu par ton clone"
-                            : "Match nul"}{" "}
-                          ({ch.movesCount} coups)
+                              ? tx("Beaten by your Clone", "Battu par ton clone")
+                              : tx("Draw", "Match nul")}{" "}
+                          ({ch.movesCount} {tx("moves", "coups")})
                         </span>
                       </div>
                     ))}

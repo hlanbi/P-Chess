@@ -11,19 +11,28 @@ export interface SampleGameItem {
 export interface StylePresetPack {
   id: string;
   name: string;
+  nameFr: string;
   subtitle: string;
+  subtitleFr: string;
   badge: string;
+  badgeFr: string;
   description: string;
+  descriptionFr: string;
   games: SampleGameItem[];
 }
 
 export const STYLE_PRESET_PACKS: StylePresetPack[] = [
   {
     id: "romantic_attacker",
-    name: "Pack « Attaquant Romantique »",
-    subtitle: "Gambit du Roi, Italienne Offensive & Sicilienne Ouverte",
-    badge: "Haute Agressivité • Tactique",
+    name: "Romantic Attacker Pack",
+    nameFr: "Pack « Attaquant Romantique »",
+    subtitle: "King's Gambit, Aggressive Italian & Open Sicilian",
+    subtitleFr: "Gambit du Roi, Italienne Offensive & Sicilienne Ouverte",
+    badge: "High Aggression • Tactical",
+    badgeFr: "Haute Agressivité • Tactique",
     description:
+      "3 ultra-aggressive games featuring sacrifices, direct kingside attacks, and maximum tactical complexity.",
+    descriptionFr:
       "3 parties ultra-offensives avec sacrifices, attaques directes sur le roi et recherche maximale de complications.",
     games: [
       {
@@ -60,10 +69,15 @@ export const STYLE_PRESET_PACKS: StylePresetPack[] = [
   },
   {
     id: "granite_fortress",
-    name: "Pack « Forteresse Positionnelle »",
-    subtitle: "Système de Londres, Caro-Kann & Espagnole Solide",
-    badge: "Haute Solidité • Précision",
+    name: "Positional Fortress Pack",
+    nameFr: "Pack « Forteresse Positionnelle »",
+    subtitle: "London System, Caro-Kann & Queen's Gambit Declined",
+    subtitleFr: "Système de Londres, Caro-Kann & Espagnole Solide",
+    badge: "High Solidity • Precision",
+    badgeFr: "Haute Solidité • Précision",
     description:
+      "3 structured games prioritizing king safety, key square control, and clean strategic exchanges.",
+    descriptionFr:
       "3 parties structurées privilégiant la sécurité du roi, le contrôle des cases clés et les échanges stratégiques propres.",
     games: [
       {
@@ -100,10 +114,15 @@ export const STYLE_PRESET_PACKS: StylePresetPack[] = [
   },
   {
     id: "blitz_instinct",
-    name: "Pack « Joueur d'Instinct / Blitzkrieg »",
-    subtitle: "Scandinave Dynamique, Viennoise & Dragon",
-    badge: "Cadence Rapide • Risque Élevé",
+    name: "Blitz Instinct Pack",
+    nameFr: "Pack « Joueur d'Instinct / Blitzkrieg »",
+    subtitle: "Dynamic Scandinavian, Vienna Game & Sicilian Dragon",
+    subtitleFr: "Scandinave Dynamique, Viennoise & Dragon",
+    badge: "Fast Pace • High Risk",
+    badgeFr: "Cadence Rapide • Risque Élevé",
     description:
+      "3 high-speed intuitive games mixing surprising creative moves with realistic human tactical inaccuracies.",
+    descriptionFr:
       "3 parties jouées au feeling à haute vitesse, mêlant coups créatifs surprenants et quelques imprécisions tactiques humaines.",
     games: [
       {

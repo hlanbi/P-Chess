@@ -7,28 +7,41 @@ import {
   type BlunderPuzzle,
   verifyPuzzleAttempt,
 } from "@/lib/blunder-trainer";
+import { useLanguage } from "@/components/LanguageProvider";
 import type { MoveClassification } from "@/types/chess";
 
-const BADGE_MAP: Record<MoveClassification, { label: string; cls: string }> = {
-  book: { label: "Théorie", cls: "bg-sky-500/15 text-sky-300 border-slate-700" },
+const BADGE_MAP: Record<
+  MoveClassification,
+  { en: string; fr: string; cls: string }
+> = {
+  book: {
+    en: "Book",
+    fr: "Théorie",
+    cls: "bg-sky-500/15 text-sky-300 border-slate-700",
+  },
   best: {
-    label: "Meilleur",
+    en: "Best",
+    fr: "Meilleur",
     cls: "bg-emerald-500/15 text-emerald-300 border-slate-700",
   },
   good: {
-    label: "Bon coup",
+    en: "Good",
+    fr: "Bon coup",
     cls: "bg-teal-500/15 text-teal-300 border-slate-700",
   },
   inaccuracy: {
-    label: "Imprécision ?!",
+    en: "Inaccuracy ?!",
+    fr: "Imprécision ?!",
     cls: "bg-amber-500/15 text-amber-300 border-slate-700",
   },
   mistake: {
-    label: "Erreur ?",
+    en: "Mistake ?",
+    fr: "Erreur ?",
     cls: "bg-orange-500/15 text-orange-300 border-slate-700",
   },
   blunder: {
-    label: "Gaffe ??",
+    en: "Blunder ??",
+    fr: "Gaffe ??",
     cls: "bg-rose-500/15 text-rose-300 border-slate-700",
   },
 };
@@ -44,6 +57,7 @@ export function BlunderTrainerPanel({
   solvedIds,
   onMarkSolved,
 }: BlunderTrainerPanelProps) {
+  const { locale, tx } = useLanguage();
   const [puzzleIndex, setPuzzleIndex] = useState<number>(0);
   const [puzzleBoardFen, setPuzzleBoardFen] = useState<string | null>(null);
   const [puzzleShowHint, setPuzzleShowHint] = useState<boolean>(false);
@@ -53,7 +67,7 @@ export function BlunderTrainerPanel({
     text: string;
   }>({
     type: "idle",
-    text: "Joue sur l'échiquier le meilleur coup que tu avais manqué dans cette position.",
+    text: "",
   });
 
   const activePuzzle = useMemo(() => {
@@ -73,7 +87,7 @@ export function BlunderTrainerPanel({
       setPuzzleRevealed(false);
       setPuzzleStatus({
         type: "idle",
-        text: "Joue sur l'échiquier le meilleur coup que tu avais manqué dans cette position.",
+        text: "",
       });
     },
     [puzzles.length]
@@ -96,16 +110,40 @@ export function BlunderTrainerPanel({
     if (attempt.correct) {
       setPuzzleBoardFen(attempt.fenAfterAttempt);
       setPuzzleRevealed(true);
-      setPuzzleStatus({ type: "success", text: attempt.feedback });
+      setPuzzleStatus({
+        type: "success",
+        text: tx(
+          `Great find! ${activePuzzle.bestSan} avoids the -${activePuzzle.cpLoss} cp mistake (${activePuzzle.playedSan}).`,
+          attempt.feedback
+        ),
+      });
       onMarkSolved(activePuzzle.id);
       return true;
     }
 
-    setPuzzleStatus({ type: "error", text: attempt.feedback });
+    setPuzzleStatus({
+      type: "error",
+      text: attempt.repeatedHistoricalBlunder
+        ? tx(
+            `You repeated your original mistake (${activePuzzle.playedSan}). Look for a stronger tactical move!`,
+            attempt.feedback
+          )
+        : tx(
+            `Not the strongest move here. Try again or use a hint!`,
+            attempt.feedback
+          ),
+    });
     return false;
   };
 
   if (!activePuzzle) return null;
+
+  const statusText =
+    puzzleStatus.text ||
+    tx(
+      "Play on the board the stronger move you missed in this position.",
+      "Joue sur l'échiquier le meilleur coup que tu avais manqué dans cette position."
+    );
 
   return (
     <div className="grid gap-6 lg:grid-cols-2 rounded-xl border border-slate-800 bg-arena-900 p-6">
@@ -166,7 +204,7 @@ export function BlunderTrainerPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <span className="rounded border border-slate-700 bg-arena-950 px-2 py-0.5 font-mono text-xs font-bold text-emerald-300">
-                Défi {puzzleIndex + 1} / {puzzles.length}
+                {tx("Puzzle", "Défi")} {puzzleIndex + 1} / {puzzles.length}
               </span>
               <span className="text-sm font-bold text-white">
                 {activePuzzle.gameIndexLabel} : {activePuzzle.openingName}
@@ -177,25 +215,34 @@ export function BlunderTrainerPanel({
                 BADGE_MAP[activePuzzle.classification].cls
               }`}
             >
-              {BADGE_MAP[activePuzzle.classification].label} (-
-              {activePuzzle.cpLoss} cp)
+              {locale === "fr"
+                ? BADGE_MAP[activePuzzle.classification].fr
+                : BADGE_MAP[activePuzzle.classification].en}{" "}
+              (-{activePuzzle.cpLoss} cp)
             </span>
           </div>
 
           <div className="rounded-lg border border-slate-800 bg-arena-950 p-4 space-y-2">
             <div className="text-xs font-bold text-slate-200">
-              Trait aux {activePuzzle.playerColor === "w" ? "Blancs" : "Noirs"}{" "}
-              (Coup {activePuzzle.moveNumber})
+              {activePuzzle.playerColor === "w"
+                ? tx("White to move", "Trait aux Blancs")
+                : tx("Black to move", "Trait aux Noirs")}{" "}
+              ({tx("Move", "Coup")} {activePuzzle.moveNumber})
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Dans cette position, le coup joué était{" "}
+              {tx(
+                "In this position, the played move was ",
+                "Dans cette position, le coup joué était "
+              )}
               <strong className="font-mono text-rose-400">
                 {activePuzzle.moveNumber}
                 {activePuzzle.playerColor === "w" ? "." : "..."}{" "}
                 {activePuzzle.playedSan}
               </strong>{" "}
-              (flèche rouge, perte de {activePuzzle.cpLoss} cp). Déplace la
-              bonne pièce sur l&apos;échiquier pour trouver le meilleur coup !
+              {tx(
+                `(red arrow, -${activePuzzle.cpLoss} cp loss). Move the right piece on the board to find the best continuation!`,
+                `(flèche rouge, perte de ${activePuzzle.cpLoss} cp). Déplace la bonne pièce sur l'échiquier pour trouver le meilleur coup !`
+              )}
             </p>
           </div>
 
@@ -208,7 +255,7 @@ export function BlunderTrainerPanel({
                   : "border-slate-800 bg-arena-950 text-slate-300"
             }`}
           >
-            {puzzleStatus.text}
+            {statusText}
           </div>
 
           {/* Quick List of Extracted Blunders */}
@@ -228,12 +275,15 @@ export function BlunderTrainerPanel({
                   }`}
                 >
                   <span className="font-mono">
-                    #{idx + 1} • {p.gameIndexLabel} (Coup {p.moveNumber}.{" "}
+                    #{idx + 1} • {p.gameIndexLabel} ({tx("Move", "Coup")}{" "}
+                    {p.moveNumber}.{" "}
                     <span className="text-rose-400">{p.playedSan}</span>)
                   </span>
                   <span className="font-mono text-[10px]">
                     {solved ? (
-                      <strong className="text-emerald-400">Corrigé</strong>
+                      <strong className="text-emerald-400">
+                        {tx("Solved", "Corrigé")}
+                      </strong>
                     ) : (
                       <span>-{p.cpLoss} cp</span>
                     )}
@@ -252,7 +302,7 @@ export function BlunderTrainerPanel({
               disabled={puzzleRevealed}
               className="rounded-md border border-slate-700 bg-arena-950 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-slate-800 disabled:opacity-40"
             >
-              Indice (Pièce à jouer)
+              {tx("Hint (Piece to move)", "Indice (Pièce à jouer)")}
             </button>
             <button
               type="button"
@@ -260,13 +310,16 @@ export function BlunderTrainerPanel({
                 setPuzzleRevealed(true);
                 setPuzzleStatus({
                   type: "success",
-                  text: `Solution : le meilleur coup était ${activePuzzle.bestSan} (flèche verte) au lieu de ${activePuzzle.playedSan}.`,
+                  text: tx(
+                    `Solution: the best move was ${activePuzzle.bestSan} (green arrow) instead of ${activePuzzle.playedSan}.`,
+                    `Solution : le meilleur coup était ${activePuzzle.bestSan} (flèche verte) au lieu de ${activePuzzle.playedSan}.`
+                  ),
                 });
               }}
               disabled={puzzleRevealed}
               className="rounded-md border border-slate-700 bg-arena-950 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
-              Voir la solution
+              {tx("Show solution", "Voir la solution")}
             </button>
           </div>
 
@@ -276,14 +329,14 @@ export function BlunderTrainerPanel({
               onClick={() => selectPuzzleAtIndex(puzzleIndex - 1)}
               className="rounded-md border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs text-slate-300 hover:bg-slate-800"
             >
-              ← Précédent
+              {tx("← Previous", "← Précédent")}
             </button>
             <button
               type="button"
               onClick={() => selectPuzzleAtIndex(puzzleIndex + 1)}
               className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
-              Défi suivant →
+              {tx("Next puzzle →", "Défi suivant →")}
             </button>
           </div>
         </div>

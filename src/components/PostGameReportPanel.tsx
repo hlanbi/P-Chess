@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { resolveMoveComparison } from "@/lib/chess-engine";
+import { useLanguage } from "@/components/LanguageProvider";
 import type {
   GameResult,
   GameSummaryStats,
@@ -13,30 +14,36 @@ import type {
 
 const CLASSIFICATION_BADGES: Record<
   MoveClassification,
-  { label: string; className: string }
+  { en: string; fr: string; className: string }
 > = {
   book: {
-    label: "Théorie",
+    en: "Book",
+    fr: "Théorie",
     className: "bg-sky-500/15 text-sky-300 border-slate-700",
   },
   best: {
-    label: "Meilleur",
+    en: "Best",
+    fr: "Meilleur",
     className: "bg-emerald-500/15 text-emerald-300 border-slate-700",
   },
   good: {
-    label: "Bon coup",
+    en: "Good",
+    fr: "Bon coup",
     className: "bg-teal-500/15 text-teal-300 border-slate-700",
   },
   inaccuracy: {
-    label: "Imprécision ?!",
+    en: "Inaccuracy ?!",
+    fr: "Imprécision ?!",
     className: "bg-amber-500/15 text-amber-300 border-slate-700",
   },
   mistake: {
-    label: "Erreur ?",
+    en: "Mistake ?",
+    fr: "Erreur ?",
     className: "bg-orange-500/15 text-orange-300 border-slate-700",
   },
   blunder: {
-    label: "Gaffe ??",
+    en: "Blunder ??",
+    fr: "Gaffe ??",
     className: "bg-rose-500/15 text-rose-300 border-slate-700",
   },
 };
@@ -76,6 +83,8 @@ export function PostGameReportPanel({
   onPlayAgain,
   onExportPgn,
 }: PostGameReportPanelProps) {
+  const { locale, tx } = useLanguage();
+
   const inspectedMove =
     inspectPly !== null && inspectPly > 0
       ? telemetry[inspectPly - 1] ?? null
@@ -102,9 +111,12 @@ export function PostGameReportPanel({
         </h3>
         <p className="text-xs text-slate-300 mt-0.5">
           {savingGame
-            ? "Enregistrement de la télémétrie en cours..."
+            ? tx("Saving telemetry...", "Enregistrement de la télémétrie en cours...")
             : savedGameId
-              ? "Partie et profil de style enregistrés dans ta base."
+              ? tx(
+                  "Game and style profile saved to your account.",
+                  "Partie et profil de style enregistrés dans ta base."
+                )
               : saveError || ""}
         </p>
 
@@ -114,27 +126,27 @@ export function PostGameReportPanel({
             onClick={onPlayAgain}
             className="rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
           >
-            Rejouer une partie
+            {tx("Play Again", "Rejouer une partie")}
           </button>
           <Link
             href="/games"
             className="rounded-md border border-slate-700 bg-arena-950 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
           >
-            Historique &amp; Import ({gamesCount})
+            {tx(`History & Import (${gamesCount})`, `Historique & Import (${gamesCount})`)}
           </Link>
           <button
             type="button"
             onClick={onExportPgn}
             className="rounded-md border border-slate-700 bg-arena-950 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:border-slate-600"
           >
-            Exporter PGN (.pgn)
+            {tx("Export PGN (.pgn)", "Exporter PGN (.pgn)")}
           </button>
           {gamesCount >= 3 && (
             <Link
               href="/clone"
               className="rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
             >
-              Générer mon Clone IA
+              {tx("Generate my AI Clone", "Générer mon Clone IA")}
             </Link>
           )}
         </div>
@@ -144,7 +156,7 @@ export function PostGameReportPanel({
       <div className="rounded-xl border border-slate-800 bg-arena-900 p-5">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-bold text-white">
-            Bilan de Style de ta Partie
+            {tx("Match Style Report", "Bilan de Style de ta Partie")}
           </h2>
           <span className="font-mono text-[11px] text-slate-400">
             ACPL :{" "}
@@ -156,28 +168,36 @@ export function PostGameReportPanel({
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="rounded-lg bg-arena-950 p-3 border border-slate-800">
-            <div className="text-[11px] text-slate-400">Précision</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Precision", "Précision")}
+            </div>
             <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
               {postGameSummary.accuracyPercent}%
             </div>
           </div>
 
           <div className="rounded-lg bg-arena-950 p-3 border border-slate-800">
-            <div className="text-[11px] text-slate-400">Agressivité</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Aggression", "Agressivité")}
+            </div>
             <div className="mt-1 font-mono text-lg font-bold text-rose-400">
               {postGameSummary.aggressionScore}
             </div>
           </div>
 
           <div className="rounded-lg bg-arena-950 p-3 border border-slate-800">
-            <div className="text-[11px] text-slate-400">Solidité</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Solidity", "Solidité")}
+            </div>
             <div className="mt-1 font-mono text-lg font-bold text-sky-400">
               {postGameSummary.solidityScore}
             </div>
           </div>
 
           <div className="rounded-lg bg-arena-950 p-3 border border-slate-800">
-            <div className="text-[11px] text-slate-400">Cadence</div>
+            <div className="text-[11px] text-slate-400">
+              {tx("Avg Tempo", "Cadence")}
+            </div>
             <div className="mt-1 font-mono text-lg font-bold text-amber-400">
               {(postGameSummary.avgMoveTimeMs / 1000).toFixed(1)}s
             </div>
@@ -190,10 +210,16 @@ export function PostGameReportPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
           <div>
             <h3 className="text-sm font-bold text-white">
-              Rejeu Interactif &amp; Comparateur Moteur
+              {tx(
+                "Interactive Replay & Engine Comparison",
+                "Rejeu Interactif & Comparateur Moteur"
+              )}
             </h3>
             <p className="text-[11px] text-slate-400">
-              Utilise les flèches clavier ← / → ou clique sur un coup
+              {tx(
+                "Use arrow keys ← / → or click any move",
+                "Utilise les flèches clavier ← / → ou clique sur un coup"
+              )}
             </p>
           </div>
 
@@ -202,7 +228,7 @@ export function PostGameReportPanel({
               type="button"
               onClick={() => onStepInspectPly(0)}
               className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              title="Début de partie"
+              title={tx("Start of game", "Début de partie")}
             >
               |&lt;
             </button>
@@ -212,7 +238,7 @@ export function PostGameReportPanel({
                 onStepInspectPly((inspectPly ?? telemetry.length) - 1)
               }
               className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              title="Coup précédent (←)"
+              title={tx("Previous move (←)", "Coup précédent (←)")}
             >
               &lt;
             </button>
@@ -225,7 +251,7 @@ export function PostGameReportPanel({
                 onStepInspectPly((inspectPly ?? telemetry.length) + 1)
               }
               className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              title="Coup suivant (→)"
+              title={tx("Next move (→)", "Coup suivant (→)")}
             >
               &gt;
             </button>
@@ -233,7 +259,7 @@ export function PostGameReportPanel({
               type="button"
               onClick={() => onStepInspectPly(telemetry.length)}
               className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              title="Fin de partie"
+              title={tx("End of game", "Fin de partie")}
             >
               &gt;|
             </button>
@@ -245,12 +271,16 @@ export function PostGameReportPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono text-xs">
                 <span className="font-bold text-white">
-                  Coup {inspectedMove.moveNumber}
+                  {tx("Move", "Coup")} {inspectedMove.moveNumber}
                   {inspectedMove.color === "w" ? "." : "..."}{" "}
                   {inspectedMove.san}
                 </span>
                 <span className="text-slate-500">
-                  ({inspectedMove.color === playerColor ? "Toi" : "IA"})
+                  (
+                  {inspectedMove.color === playerColor
+                    ? tx("You", "Toi")
+                    : tx("AI", "IA")}
+                  )
                 </span>
               </div>
               <span
@@ -258,26 +288,29 @@ export function PostGameReportPanel({
                   CLASSIFICATION_BADGES[inspectedMove.classification].className
                 }`}
               >
-                {CLASSIFICATION_BADGES[inspectedMove.classification].label}
+                {locale === "fr"
+                  ? CLASSIFICATION_BADGES[inspectedMove.classification].fr
+                  : CLASSIFICATION_BADGES[inspectedMove.classification].en}
               </span>
             </div>
 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
               <span className="text-slate-400">
-                Perte :{" "}
+                {tx("Loss:", "Perte :")}{" "}
                 <strong className="text-slate-200">
                   {inspectedMove.cpLoss} cp
                 </strong>{" "}
-                • Temps : {(inspectedMove.timeSpentMs / 1000).toFixed(1)}s
+                • {tx("Time:", "Temps :")}{" "}
+                {(inspectedMove.timeSpentMs / 1000).toFixed(1)}s
               </span>
               {inspectedComparison?.isSuboptimal ? (
                 <span className="text-emerald-400">
-                  Meilleur coup (flèche verte) :{" "}
+                  {tx("Best move (green arrow):", "Meilleur coup (flèche verte) :")}{" "}
                   <strong>{inspectedComparison.bestSan}</strong>
                 </span>
               ) : (
                 <span className="text-emerald-400/90">
-                  Coup validé (
+                  {tx("Validated move", "Coup validé")} (
                   {inspectedComparison?.bestSan ?? inspectedMove.san})
                 </span>
               )}
@@ -287,7 +320,8 @@ export function PostGameReportPanel({
 
         <div className="mt-2.5 flex items-center justify-between text-xs">
           <span className="text-slate-400">
-            {filteredTelemetry.length} demi-coup(s) affiché(s)
+            {filteredTelemetry.length}{" "}
+            {tx("half-move(s) shown", "demi-coup(s) affiché(s)")}
           </span>
           <button
             type="button"
@@ -299,15 +333,21 @@ export function PostGameReportPanel({
             }`}
           >
             {filterErrorsOnly
-              ? "Afficher tous les coups"
-              : "Filtrer les erreurs (?! / ? / ??)"}
+              ? tx("Show all moves", "Afficher tous les coups")
+              : tx(
+                  "Filter mistakes (?! / ? / ??)",
+                  "Filtrer les erreurs (?! / ? / ??)"
+                )}
           </button>
         </div>
 
         <div className="mt-2.5 flex-1 overflow-y-auto space-y-2 pr-1">
           {filteredTelemetry.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-500">
-              Aucune imprécision ou gaffe détectée dans cette partie !
+              {tx(
+                "No inaccuracies or blunders detected in this game!",
+                "Aucune imprécision ou gaffe détectée dans cette partie !"
+              )}
             </div>
           ) : (
             filteredTelemetry.map((m) => {
@@ -336,7 +376,7 @@ export function PostGameReportPanel({
                       {m.san}
                     </span>
                     <span className="text-[10px] text-slate-500">
-                      ({isUserMove ? "Toi" : "IA"})
+                      ({isUserMove ? tx("You", "Toi") : tx("AI", "IA")})
                     </span>
                     {m.bestMoveSan &&
                       m.bestMoveSan !== m.san &&
@@ -352,18 +392,18 @@ export function PostGameReportPanel({
                   <div className="flex items-center gap-1.5 flex-wrap justify-end">
                     {m.isAggressivePush && (
                       <span className="rounded bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
-                        Offensif
+                        {tx("Aggressive", "Offensif")}
                       </span>
                     )}
                     {m.isTrade && (
                       <span className="rounded bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-medium text-purple-300">
-                        Échange
+                        {tx("Trade", "Échange")}
                       </span>
                     )}
                     <span
                       className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
                     >
-                      {badge.label}
+                      {locale === "fr" ? badge.fr : badge.en}
                     </span>
                     <span className="text-[10px] font-mono text-slate-500 w-9 text-right">
                       {(m.timeSpentMs / 1000).toFixed(1)}s

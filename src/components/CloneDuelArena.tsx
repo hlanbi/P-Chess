@@ -5,8 +5,10 @@ import Link from "next/link";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { StyleRadarChart } from "@/components/StyleRadarChart";
+import { useLanguage } from "@/components/LanguageProvider";
 import { selectCloneMoveAsync } from "@/lib/chess-worker-client";
 import { importedCloneDnaSchema } from "@/lib/validations";
+import { localizeArchetype, localizeBotName } from "@/lib/i18n";
 import type {
   OpeningTrie,
   PersonaConfig,
@@ -187,6 +189,7 @@ interface CloneDuelArenaProps {
 }
 
 export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
+  const { locale, tx } = useLanguage();
   const [selectedPresetId, setSelectedPresetId] = useState<string>("legend_tal");
   const [opponentBot, setOpponentBot] = useState<DuelCompetitorProfile>(
     LEGEND_COMPETITORS[0]
@@ -207,9 +210,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
   const [stepComputing, setStepComputing] = useState<boolean>(false);
   const [duelLogs, setDuelLogs] = useState<DuelLogEntry[]>([]);
-  const [duelStatus, setDuelStatus] = useState<string>(
-    "Prêt pour le duel IA vs IA. Clique sur « Lancer le Duel » ou « +1 Coup »."
-  );
+  const [duelStatus, setDuelStatus] = useState<string>("");
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -483,11 +484,13 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-white">
-              Arène « Duel de Clones » (IA vs IA)
+              {tx("Clone Duel Arena (Bot vs Bot)", "Arène « Duel de Clones » (IA vs IA)")}
             </h3>
             <p className="text-xs text-slate-400">
-              Compare ton StyleVector et fais s&apos;affronter ton clone contre
-              une légende ou le clone d&apos;un ami.
+              {tx(
+                "Compare your StyleVector and pit your Clone against a legend or a friend's Clone.",
+                "Compare ton StyleVector et fais s'affronter ton clone contre une légende ou le clone d'un ami."
+              )}
             </p>
           </div>
 
@@ -519,7 +522,10 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
               type="text"
               value={customSlugInput}
               onChange={(e) => setCustomSlugInput(e.target.value)}
-              placeholder="Colle le slug / lien d'un ami (ex: ericrosen-eaa394)"
+              placeholder={tx(
+                "Paste a friend's clone slug / URL (e.g. ericrosen-eaa394)",
+                "Colle le slug / lien d'un ami (ex: ericrosen-eaa394)"
+              )}
               className="flex-1 rounded-md border border-slate-800 bg-arena-950 px-3 py-1.5 font-mono text-xs text-white focus:border-emerald-600 focus:outline-none"
             />
             <button
@@ -527,7 +533,9 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
               disabled={loadingSlug || !customSlugInput.trim()}
               className="rounded-md border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-slate-800 disabled:opacity-40"
             >
-              {loadingSlug ? "Chargement..." : "Charger"}
+              {loadingSlug
+                ? tx("Loading...", "Chargement...")
+                : tx("Load", "Charger")}
             </button>
           </form>
 
@@ -543,7 +551,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
             onClick={() => fileInputRef.current?.click()}
             className="rounded-md border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:border-amber-500/40 hover:bg-slate-800"
           >
-            Importer ADN (.json)
+            {tx("Import DNA (.json)", "Importer ADN (.json)")}
           </button>
         </div>
 
@@ -552,9 +560,17 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
           <div className="rounded-lg border border-slate-800 bg-arena-950 p-2.5 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span className="font-semibold text-slate-300">
-                Galerie des Clones Publics ({publicGallery.length})
+                {tx(
+                  `Public Clones Gallery (${publicGallery.length})`,
+                  `Galerie des Clones Publics (${publicGallery.length})`
+                )}
               </span>
-              <span>Clique pour charger dans l&apos;Arène ou défier</span>
+              <span>
+                {tx(
+                  "Click to load in Arena or challenge",
+                  "Clique pour charger dans l'Arène ou défier"
+                )}
+              </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {publicGallery.slice(0, 8).map((item) => (
@@ -571,14 +587,14 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
                         : "text-slate-200 hover:text-emerald-300"
                     }`}
                   >
-                    {item.botName} (~{item.estimatedElo})
+                    {localizeBotName(item.botName, locale)} (~{item.estimatedElo})
                   </button>
                   <Link
                     href={`/bot/${item.slug}`}
                     className="ml-1 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 hover:bg-slate-700"
-                    title="Ouvrir la page de défi public"
+                    title={tx("Open public challenge page", "Ouvrir la page de défi public")}
                   >
-                    Défier →
+                    {tx("Challenge →", "Défier →")}
                   </Link>
                 </div>
               ))}
@@ -597,8 +613,8 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
           <StyleRadarChart
             styleVector={userBot.styleVector}
             compareVector={opponentBot.styleVector}
-            primaryLabel={userBot.botName}
-            compareLabel={opponentBot.botName}
+            primaryLabel={localizeBotName(userBot.botName, locale)}
+            compareLabel={localizeBotName(opponentBot.botName, locale)}
             size={230}
           />
         </div>
@@ -606,10 +622,12 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
         <div className="space-y-3 text-xs">
           <div className="rounded-lg border border-slate-800 bg-arena-900 p-3">
             <div className="font-bold text-amber-300">
-              Adversaire : {opponentBot.botName} (~{opponentBot.estimatedElo} ELO)
+              {tx("Opponent:", "Adversaire :")}{" "}
+              {localizeBotName(opponentBot.botName, locale)} (~
+              {opponentBot.estimatedElo} ELO)
             </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
-              {opponentBot.archetype}
+              {localizeArchetype(opponentBot.archetype, locale)}
             </div>
             <p className="mt-1.5 text-[11px] text-slate-300 leading-relaxed">
               {opponentBot.personaConfig?.bio}
@@ -627,7 +645,9 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
                   : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
               } disabled:opacity-40`}
             >
-              {isAutoPlaying ? "Pause Duel" : "Lancer le Duel Auto"}
+              {isAutoPlaying
+                ? tx("Pause Duel", "Pause Duel")
+                : tx("Start Auto Duel", "Lancer le Duel Auto")}
             </button>
             <button
               type="button"
@@ -635,7 +655,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
               disabled={isAutoPlaying || stepComputing || duelChess.isGameOver()}
               className="rounded-md border border-slate-700 bg-arena-900 px-3 py-2 font-mono text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
             >
-              +1 Coup
+              {tx("+1 Move", "+1 Coup")}
             </button>
           </div>
 
@@ -647,7 +667,10 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
               }
               className="rounded border border-slate-700 bg-arena-900 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white"
             >
-              Couleur clone : {userBotColor === "w" ? "Blancs" : "Noirs"}
+              {tx("Clone color:", "Couleur clone :")}{" "}
+              {userBotColor === "w"
+                ? tx("White", "Blancs")
+                : tx("Black", "Noirs")}
             </button>
             <div className="flex items-center gap-1.5">
               {duelLogs.length > 0 && (
@@ -664,7 +687,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
                 onClick={() => resetDuel(userBotColor)}
                 className="rounded border border-slate-700 bg-arena-900 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white"
               >
-                Réinitialiser
+                {tx("Reset", "Réinitialiser")}
               </button>
             </div>
           </div>
@@ -673,7 +696,11 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
 
       {/* Status Bar */}
       <div className="rounded-lg border border-slate-800 bg-arena-950 px-3.5 py-2.5 font-mono text-xs text-emerald-300">
-        {duelStatus}
+        {duelStatus ||
+          tx(
+            'Ready for Bot vs Bot duel. Click "Start Auto Duel" or "+1 Move".',
+            "Prêt pour le duel IA vs IA. Clique sur « Lancer le Duel Auto » ou « +1 Coup »."
+          )}
       </div>
 
       {/* Duel Board + Live Decision Log */}
@@ -705,10 +732,15 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
         <div className="h-[280px] overflow-y-auto space-y-2 pr-1">
           {duelLogs.length === 0 ? (
             <div className="rounded-lg border border-slate-800 bg-arena-950 p-4 text-xs text-slate-400">
-              Aucun coup joué. Lance le duel pour observer comment ton{" "}
-              <strong className="text-emerald-300">OpeningTrie</strong> et ton{" "}
+              {tx(
+                "No moves played yet. Start the duel to watch how your ",
+                "Aucun coup joué. Lance le duel pour observer comment ton "
+              )}
+              <strong className="text-emerald-300">OpeningTrie</strong>{" "}
+              {tx("and", "et ton")}{" "}
               <strong className="text-emerald-300">StyleVector</strong>{" "}
-              réagissent face à {opponentBot.botName}.
+              {tx("react against", "réagissent face à")}{" "}
+              {localizeBotName(opponentBot.botName, locale)}.
             </div>
           ) : (
             duelLogs.map((log) => (
@@ -721,7 +753,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
                     {log.moveNumber}
                     {log.color === "w" ? "." : "..."} {log.san}{" "}
                     <span className="font-sans font-normal text-slate-400">
-                      ({log.botName})
+                      ({localizeBotName(log.botName, locale)})
                     </span>
                   </span>
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
@@ -729,7 +761,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] italic text-slate-400">
-                  « {log.commentary} »
+                  &ldquo;{log.commentary}&rdquo;
                 </p>
               </div>
             ))

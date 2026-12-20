@@ -5,6 +5,7 @@ import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { inspectOpeningTrieAtFen } from "@/lib/pgn-exporter";
 import { detectOpening } from "@/lib/openings";
+import { useLanguage } from "@/components/LanguageProvider";
 import type { OpeningSummaryItem, OpeningTrie } from "@/types/chess";
 
 interface OpeningTrieExplorerProps {
@@ -16,6 +17,7 @@ export function OpeningTrieExplorer({
   openingBook,
   favoriteOpenings,
 }: OpeningTrieExplorerProps) {
+  const { tx } = useLanguage();
   const [movesSan, setMovesSan] = useState<string[]>([]);
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">(
     "white"
@@ -129,11 +131,16 @@ export function OpeningTrieExplorer({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div>
           <h3 className="text-sm font-bold text-white">
-            Explorateur Interactif du Répertoire (`OpeningTrie`)
+            {tx(
+              "Interactive Opening Repertoire Explorer (OpeningTrie)",
+              "Explorateur Interactif du Répertoire (OpeningTrie)"
+            )}
           </h3>
           <p className="text-xs text-slate-400">
-            Joue un coup sur l&apos;échiquier ou clique sur une variante pour
-            inspecter les fréquences mémorisées par ton clone.
+            {tx(
+              "Play a move on the board or click a branch to inspect frequencies memorized by your clone.",
+              "Joue un coup sur l'échiquier ou clique sur une variante pour inspecter les fréquences mémorisées par ton clone."
+            )}
           </p>
         </div>
 
@@ -145,7 +152,7 @@ export function OpeningTrieExplorer({
             }
             className="rounded border border-slate-700 bg-arena-950 px-2.5 py-1 text-xs text-slate-300 hover:text-white"
           >
-            Inverser
+            {tx("Flip", "Inverser")}
           </button>
           <button
             type="button"
@@ -153,7 +160,7 @@ export function OpeningTrieExplorer({
             onClick={() => setMovesSan((prev) => prev.slice(0, -1))}
             className="rounded border border-slate-700 bg-arena-950 px-2.5 py-1 font-mono text-xs text-slate-300 hover:text-white disabled:opacity-40"
           >
-            ← Coup préc.
+            {tx("← Back", "← Coup préc.")}
           </button>
           <button
             type="button"
@@ -161,7 +168,7 @@ export function OpeningTrieExplorer({
             onClick={() => setMovesSan([])}
             className="rounded border border-slate-700 bg-arena-950 px-2.5 py-1 text-xs text-slate-300 hover:text-white disabled:opacity-40"
           >
-            Départ
+            {tx("Start", "Départ")}
           </button>
         </div>
       </div>
@@ -190,12 +197,15 @@ export function OpeningTrieExplorer({
                 {detectedOpening.eco} • {detectedOpening.name}
               </span>
               <span className="font-mono text-[11px] text-slate-400">
-                Trait : {trieNode.turnColor === "w" ? "Blancs" : "Noirs"}
+                {tx("Turn:", "Trait :")}{" "}
+                {trieNode.turnColor === "w"
+                  ? tx("White", "Blancs")
+                  : tx("Black", "Noirs")}
               </span>
             </div>
             <p className="mt-1 font-mono text-[11px] text-slate-400 truncate">
               {movesSan.length === 0
-                ? "Position initiale (1. ?)"
+                ? tx("Starting position (1. ?)", "Position initiale (1. ?)")
                 : movesSan
                     .map((m, idx) =>
                       idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.${m}` : m
@@ -207,8 +217,10 @@ export function OpeningTrieExplorer({
           {trieNode.moves.length > 0 ? (
             <div className="space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Coups mémorisés dans cette position ({trieNode.totalOccurrences}{" "}
-                occ.)
+                {tx(
+                  `Memorized moves in this position (${trieNode.totalOccurrences} occ.)`,
+                  `Coups mémorisés dans cette position (${trieNode.totalOccurrences} occ.)`
+                )}
               </div>
               {trieNode.moves.map((m) => (
                 <button
@@ -236,12 +248,19 @@ export function OpeningTrieExplorer({
             </div>
           ) : (
             <div className="rounded-lg border border-slate-800 bg-arena-950 p-3 text-xs text-slate-400 leading-relaxed">
-              Aucun coup du joueur enregistré à ce demi-coup pour les{" "}
+              {tx(
+                "No player move recorded at this ply for ",
+                "Aucun coup du joueur enregistré à ce demi-coup pour les "
+              )}
               <strong className="text-slate-200">
-                {trieNode.turnColor === "w" ? "Blancs" : "Noirs"}
+                {trieNode.turnColor === "w"
+                  ? tx("White", "Blancs")
+                  : tx("Black", "Noirs")}
               </strong>
-              . Déplace une pièce sur l&apos;échiquier pour avancer au coup
-              suivant ou sélectionne une ouverture favorite ci-dessous.
+              {tx(
+                ". Move a piece on the board to advance or pick a favorite opening below.",
+                ". Déplace une pièce sur l'échiquier pour avancer au coup suivant ou sélectionne une ouverture favorite ci-dessous."
+              )}
             </div>
           )}
         </div>
@@ -251,7 +270,10 @@ export function OpeningTrieExplorer({
       {favoriteOpenings.length > 0 && (
         <div className="pt-3 border-t border-slate-800 space-y-2">
           <div className="text-xs font-bold text-slate-300">
-            Accès rapide à tes ouvertures favorites :
+            {tx(
+              "Quick jump to your favorite openings:",
+              "Accès rapide à tes ouvertures favorites :"
+            )}
           </div>
           <div className="space-y-2">
             {favoriteOpenings.map((op, i) => (
@@ -264,7 +286,9 @@ export function OpeningTrieExplorer({
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-white">{op.name}</span>
                     <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-                      {op.color === "w" ? "Blancs" : "Noirs"}
+                      {op.color === "w"
+                        ? tx("White", "Blancs")
+                        : tx("Black", "Noirs")}
                     </span>
                   </div>
                   <p className="font-mono text-[11px] text-slate-400 mt-0.5">
@@ -273,10 +297,14 @@ export function OpeningTrieExplorer({
                 </div>
                 <div className="text-right font-mono">
                   <span className="font-bold text-emerald-400">
-                    {op.count} partie{op.count > 1 ? "s" : ""}
+                    {op.count}{" "}
+                    {tx(
+                      op.count === 1 ? "game" : "games",
+                      op.count > 1 ? "parties" : "partie"
+                    )}
                   </span>
                   <span className="block text-[10px] text-slate-500">
-                    Victoires : {op.winRate}%
+                    {tx("Win rate:", "Victoires :")} {op.winRate}%
                   </span>
                 </div>
               </div>

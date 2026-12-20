@@ -1,8 +1,9 @@
 import { ImageResponse } from "next/og";
 import { prisma } from "@/lib/db";
+import { localizeArchetype, localizeBotName } from "@/lib/i18n";
 import type { StyleVector } from "@/types/chess";
 
-export const alt = "Carte de défi public du Clone IA P-Chess";
+export const alt = "P-Chess Public AI Clone Challenge Card";
 export const size = {
   width: 1200,
   height: 630,
@@ -16,11 +17,11 @@ const AXES: Array<{
   >;
   label: string;
 }> = [
-  { key: "aggression", label: "AGRESSIVITE" },
-  { key: "solidity", label: "SOLIDITE" },
+  { key: "aggression", label: "AGGRESSION" },
+  { key: "solidity", label: "SOLIDITY" },
   { key: "precision", label: "PRECISION" },
-  { key: "complexity", label: "COMPLEXITE" },
-  { key: "speed", label: "CADENCE" },
+  { key: "complexity", label: "COMPLEXITY" },
+  { key: "speed", label: "SPEED" },
 ];
 
 export default async function BotOpenGraphImage({
@@ -57,9 +58,9 @@ export default async function BotOpenGraphImage({
       if (record && record.isPublic) {
         const parsedStyle = JSON.parse(record.styleVector) as StyleVector;
         bot = {
-          botName: record.botName,
+          botName: localizeBotName(record.botName, "en"),
           ownerDisplayName: record.user.displayName,
-          archetype: record.archetype,
+          archetype: localizeArchetype(record.archetype, "en"),
           estimatedElo: record.estimatedElo,
           gamesAnalyzed: record.gamesAnalyzed,
           confidence: record.confidence,
@@ -111,11 +112,11 @@ export default async function BotOpenGraphImage({
             </div>
             <span style={{ fontSize: "28px", fontWeight: 800 }}>P-CHESS</span>
           </div>
-          <div style={{ fontSize: "54px", fontWeight: 900, color: "#ffffff" }}>
-            Défi Clone IA d&apos;Échecs
+          <div style={{ display: "flex", fontSize: "54px", fontWeight: 900, color: "#ffffff" }}>
+            Chess AI Clone Challenge
           </div>
-          <div style={{ fontSize: "22px", color: "#94a3b8" }}>
-            Modélise ton style sur 5 axes et partage ton double IA sur pchess-six.vercel.app
+          <div style={{ display: "flex", fontSize: "22px", color: "#94a3b8" }}>
+            Model your 5-axis chess style and share your playable AI twin on pchess-six.vercel.app
           </div>
         </div>
       ),
@@ -172,7 +173,7 @@ export default async function BotOpenGraphImage({
                 P-CHESS CLONE CHALLENGE
               </span>
               <span style={{ fontSize: "16px", color: "#94a3b8" }}>
-                {`Calibre sur ${bot.gamesAnalyzed} partie(s) reelles (fidelite ${bot.confidence}%)`}
+                {`Calibrated from ${bot.gamesAnalyzed} real game(s) (${bot.confidence}% fidelity)`}
               </span>
             </div>
           </div>
@@ -192,7 +193,7 @@ export default async function BotOpenGraphImage({
               {`~${bot.estimatedElo} ELO`}
             </span>
             <span style={{ fontSize: "13px", color: "#94a3b8", letterSpacing: "0.08em" }}>
-              FORCE ESTIMEE
+              ESTIMATED STRENGTH
             </span>
           </div>
         </div>
@@ -228,7 +229,7 @@ export default async function BotOpenGraphImage({
               lineHeight: 1.08,
             }}
           >
-            {`Affronte ${bot.botName}`}
+            {`Challenge ${bot.botName}`}
           </div>
         </div>
 
@@ -307,10 +308,10 @@ export default async function BotOpenGraphImage({
           }}
         >
           <div style={{ display: "flex", gap: "24px", color: "#cbd5e1" }}>
-            <span>{`Defis : ${totalMatches}`}</span>
-            <span style={{ color: "#34d399" }}>{`Victoires Clone : ${bot.botWins}`}</span>
-            <span style={{ color: "#fbbf24" }}>{`Nuls : ${bot.draws}`}</span>
-            <span style={{ color: "#fb7185" }}>{`Victoires Amis : ${bot.challengerWins}`}</span>
+            <span>{`Challenges: ${totalMatches}`}</span>
+            <span style={{ color: "#34d399" }}>{`Clone Wins: ${bot.botWins}`}</span>
+            <span style={{ color: "#fbbf24" }}>{`Draws: ${bot.draws}`}</span>
+            <span style={{ color: "#fb7185" }}>{`Challenger Wins: ${bot.challengerWins}`}</span>
           </div>
           <span style={{ color: "#10b981", fontWeight: 800 }}>
             pchess-six.vercel.app

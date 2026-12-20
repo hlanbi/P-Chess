@@ -6,10 +6,18 @@ import Link from "next/link";
 import { Chess, Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { useSession } from "@/components/SessionProvider";
+import { useLanguage } from "@/components/LanguageProvider";
 import {
   PublicBotData,
   PublicChallengeSidebar,
 } from "@/components/PublicChallengeSidebar";
+import {
+  localizeArchetype,
+  localizeArchetypeSubtitle,
+  localizeBotName,
+  localizeCloneDecisionCommentary,
+  localizeTimeControlLabel,
+} from "@/lib/i18n";
 import type { CloneMoveDecision } from "@/lib/clone-engine";
 import {
   computeGameSummaryStats,
@@ -39,6 +47,7 @@ export default function PublicBotChallengePage() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? "";
   const { user } = useSession();
+  const { locale, tx } = useLanguage();
 
   const [bot, setBot] = useState<PublicBotData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -49,7 +58,9 @@ export default function PublicBotChallengePage() {
     string | null
   >(null);
   const challengerName =
-    customChallengerName ?? user?.displayName ?? "Ami Challenger";
+    customChallengerName ??
+    user?.displayName ??
+    tx("Challenger", "Ami Challenger");
   const [challengerColor, setChallengerColor] = useState<PlayerColor>("w");
   const [timeControlId, setTimeControlId] =
     useState<TimeControlId>("blitz_3_2");
@@ -120,19 +131,30 @@ export default function PublicBotChallengePage() {
       });
       const data = await res.json();
       if (!res.ok || !data.bot) {
-        setNotFoundError(data.error || "Clone introuvable");
+        setNotFoundError(
+          data.error || tx("Clone not found", "Clone introuvable")
+        );
       } else {
         setBot(data.bot);
-        if (data.bot.personaConfig?.quotes?.greeting?.[0]) {
+        if (locale === "fr" && data.bot.personaConfig?.quotes?.greeting?.[0]) {
           setSpeechBubble(data.bot.personaConfig.quotes.greeting[0]);
+        } else {
+          setSpeechBubble(
+            `Ready to face ${localizeBotName(data.bot.botName, "en")}? Make your opening move.`
+          );
         }
       }
     } catch {
-      setNotFoundError("Impossible de charger ce Clone IA.");
+      setNotFoundError(
+        tx(
+          "Unable to load this AI Clone.",
+          "Impossible de charger ce Clone IA."
+        )
+      );
     } finally {
       setLoading(false);
     }
-  }, [slug]);
+  }, [locale, slug, tx]);
 
   useEffect(() => {
     if (!slug) return;
@@ -142,16 +164,29 @@ export default function PublicBotChallengePage() {
       .then(({ ok, data }) => {
         if (!active) return;
         if (!ok || !data.bot) {
-          setNotFoundError(data.error || "Clone introuvable");
+          setNotFoundError(
+            data.error || tx("Clone not found", "Clone introuvable")
+          );
         } else {
           setBot(data.bot);
-          if (data.bot.personaConfig?.quotes?.greeting?.[0]) {
+          if (locale === "fr" && data.bot.personaConfig?.quotes?.greeting?.[0]) {
             setSpeechBubble(data.bot.personaConfig.quotes.greeting[0]);
+          } else {
+            setSpeechBubble(
+              `Ready to face ${localizeBotName(data.bot.botName, "en")}? Make your opening move.`
+            );
           }
         }
       })
       .catch(() => {
-        if (active) setNotFoundError("Impossible de charger ce Clone IA.");
+        if (active) {
+          setNotFoundError(
+            tx(
+              "Unable to load this AI Clone.",
+              "Impossible de charger ce Clone IA."
+            )
+          );
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -159,7 +194,7 @@ export default function PublicBotChallengePage() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [locale, slug, tx]);
 
   const challengerSummary = useMemo<GameSummaryStats | null>(() => {
     if (!matchResult.over) return null;
@@ -295,23 +330,34 @@ export default function PublicBotChallengePage() {
       if (!chess.isGameOver()) return false;
 
       let outcome: "win" | "loss" | "draw" = "draw";
-      let reason = "Match nul !";
+      let reason = tx("Draw!", "Match nul !");
+      const displayBotName = localizeBotName(activeBot.botName, locale);
 
       if (chess.isCheckmate()) {
         const winnerColor = chess.turn() === "w" ? "b" : "w";
         if (winnerColor === challengerColor) {
           outcome = "win";
-          reason = `Victoire ! Tu as fait échec et mat contre ${activeBot.botName}.`;
+          reason = tx(
+            `Victory! You checkmated ${displayBotName}.`,
+            `Victoire ! Tu as fait échec et mat contre ${displayBotName}.`
+          );
           setSpeechBubble(
-            activeBot.personaConfig.quotes.defeat[0] ??
-              "Bravo, tu as trouvé la faille dans mon style !"
+            locale === "fr"
+              ? activeBot.personaConfig.quotes.defeat[0] ??
+                  "Bravo, tu as trouvé la faille dans mon style !"
+              : "Well played! You found the crack in my style."
           );
         } else {
           outcome = "loss";
-          reason = `Échec et mat ! ${activeBot.botName} remporte le duel.`;
+          reason = tx(
+            `Checkmate! ${displayBotName} wins the duel.`,
+            `Échec et mat ! ${displayBotName} remporte le duel.`
+          );
           setSpeechBubble(
-            activeBot.personaConfig.quotes.victory[0] ??
-              "Et mat ! Mon style a encore frappé."
+            locale === "fr"
+              ? activeBot.personaConfig.quotes.victory[0] ??
+                  "Et mat ! Mon style a encore frappé."
+              : "Checkmate! My style strikes again."
           );
         }
       }
@@ -325,7 +371,7 @@ export default function PublicBotChallengePage() {
       );
       return true;
     },
-    [challengerColor, chess, submitChallengeToLeaderboard]
+    [challengerColor, chess, locale, submitChallengeToLeaderboard, tx]
   );
 
   const triggerCloneMove = useCallback(
@@ -388,7 +434,14 @@ export default function PublicBotChallengePage() {
               botRecord ? botRecord.evalAfterCp : evaluateBoardWhiteCp(chess)
             );
             setCloneDecision(decision);
-            setSpeechBubble(decision.commentary);
+            setSpeechBubble(
+              localizeCloneDecisionCommentary(
+                decision,
+                activeBot.ownerDisplayName,
+                activeBot.styleVector,
+                locale
+              )
+            );
             turnTimestampRef.current = Date.now();
             checkChallengeEnd(activeBot, updatedTelemetry, nextSan);
           }
@@ -403,6 +456,7 @@ export default function PublicBotChallengePage() {
       checkChallengeEnd,
       chess,
       isClockEnabled,
+      locale,
     ]
   );
 
@@ -431,9 +485,12 @@ export default function PublicBotChallengePage() {
     turnTimestampRef.current = Date.now();
 
     if (bot) {
+      const displayBotName = localizeBotName(bot.botName, locale);
       setSpeechBubble(
-        bot.personaConfig.quotes.greeting[0] ??
-          `En garde ! Voyons si tu peux battre ${bot.botName}.`
+        locale === "fr"
+          ? bot.personaConfig.quotes.greeting[0] ??
+              `En garde ! Voyons si tu peux battre ${displayBotName}.`
+          : `En garde! Let's see if you can beat ${displayBotName}.`
       );
       if (nextColor === "b") {
         cloneTimeoutRef.current = setTimeout(async () => {
@@ -465,7 +522,14 @@ export default function PublicBotChallengePage() {
                 botRecord ? botRecord.evalAfterCp : evaluateBoardWhiteCp(chess)
               );
               setCloneDecision(decision);
-              setSpeechBubble(decision.commentary);
+              setSpeechBubble(
+                localizeCloneDecisionCommentary(
+                  decision,
+                  bot.ownerDisplayName,
+                  bot.styleVector,
+                  locale
+                )
+              );
               turnTimestampRef.current = Date.now();
             }
           }
@@ -495,9 +559,16 @@ export default function PublicBotChallengePage() {
             setCloneThinking(false);
             const challengerLost = challengerColor === "w";
             const outcome: "win" | "loss" = challengerLost ? "loss" : "win";
+            const displayBotName = localizeBotName(bot.botName, locale);
             const reason = challengerLost
-              ? `Temps écoulé au cadran ! ${bot.botName} remporte le duel au temps.`
-              : `Temps écoulé pour ${bot.botName} ! Tu remportes le duel au temps.`;
+              ? tx(
+                  `Time expired! ${displayBotName} wins on the clock.`,
+                  `Temps écoulé au cadran ! ${displayBotName} remporte le duel au temps.`
+                )
+              : tx(
+                  `${displayBotName} flagged! You win on time.`,
+                  `Temps écoulé pour ${displayBotName} ! Tu remportes le duel au temps.`
+                );
             setMatchResult({ over: true, outcome, reason });
             submitChallengeToLeaderboard(
               outcome,
@@ -517,9 +588,16 @@ export default function PublicBotChallengePage() {
             setCloneThinking(false);
             const challengerLost = challengerColor === "b";
             const outcome: "win" | "loss" = challengerLost ? "loss" : "win";
+            const displayBotName = localizeBotName(bot.botName, locale);
             const reason = challengerLost
-              ? `Temps écoulé au cadran ! ${bot.botName} remporte le duel au temps.`
-              : `Temps écoulé pour ${bot.botName} ! Tu remportes le duel au temps.`;
+              ? tx(
+                  `Time expired! ${displayBotName} wins on the clock.`,
+                  `Temps écoulé au cadran ! ${displayBotName} remporte le duel au temps.`
+                )
+              : tx(
+                  `${displayBotName} flagged! You win on time.`,
+                  `Temps écoulé pour ${displayBotName} ! Tu remportes le duel au temps.`
+                );
             setMatchResult({ over: true, outcome, reason });
             submitChallengeToLeaderboard(
               outcome,
@@ -540,9 +618,11 @@ export default function PublicBotChallengePage() {
     challengerColor,
     chess,
     isClockEnabled,
+    locale,
     matchResult.over,
     movesSan.length,
     submitChallengeToLeaderboard,
+    tx,
   ]);
 
   const executeChallengerMove = (
@@ -650,19 +730,33 @@ export default function PublicBotChallengePage() {
 
     const challengerPerspectiveCp =
       challengerColor === "w" ? evalWhiteCp : -evalWhiteCp;
+    const displayBotName = localizeBotName(bot.botName, locale);
     let outcome: "win" | "loss" | "draw" = "draw";
-    let reason = "Partie conclue et jugée à l'évaluation : Match nul équilibré !";
+    let reason = tx(
+      "Match adjudicated by evaluation: balanced draw!",
+      "Partie conclue et jugée à l'évaluation : Match nul équilibré !"
+    );
 
     if (challengerPerspectiveCp >= 120) {
       outcome = "win";
-      reason = `Victoire aux points (+${(challengerPerspectiveCp / 100).toFixed(
-        1
-      )}) contre ${bot.botName} !`;
+      reason = tx(
+        `Victory on evaluation (+${(challengerPerspectiveCp / 100).toFixed(
+          1
+        )}) against ${displayBotName}!`,
+        `Victoire aux points (+${(challengerPerspectiveCp / 100).toFixed(
+          1
+        )}) contre ${displayBotName} !`
+      );
     } else if (challengerPerspectiveCp <= -120) {
       outcome = "loss";
-      reason = `${bot.botName} l'emporte à l'évaluation (${(
-        challengerPerspectiveCp / 100
-      ).toFixed(1)}).`;
+      reason = tx(
+        `${displayBotName} wins on evaluation (${(
+          challengerPerspectiveCp / 100
+        ).toFixed(1)}).`,
+        `${displayBotName} l'emporte à l'évaluation (${(
+          challengerPerspectiveCp / 100
+        ).toFixed(1)}).`
+      );
     }
 
     setMatchResult({ over: true, outcome, reason });
@@ -710,21 +804,33 @@ export default function PublicBotChallengePage() {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-bold text-white">
-          {notFoundError || "Clone IA introuvable"}
+          {notFoundError || tx("AI Clone not found", "Clone IA introuvable")}
         </h1>
         <p className="mt-2 text-sm text-slate-400">
-          Vérifie le lien partagé par ton ami ou crée ton propre Clone IA sur
-          P-Chess.
+          {tx(
+            "Check the challenge link shared by your friend or build your own AI Clone on P-Chess.",
+            "Vérifie le lien partagé par ton ami ou crée ton propre Clone IA sur P-Chess."
+          )}
         </p>
         <Link
           href="/"
           className="mt-6 inline-block rounded-md bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950"
         >
-          Créer mon propre Clone IA
+          {tx("Create my own AI Clone", "Créer mon propre Clone IA")}
         </Link>
       </div>
     );
   }
+
+  const displayBotName = localizeBotName(bot.botName, locale);
+  const displayArchetype = localizeArchetype(
+    bot.personaConfig.archetypeTitle,
+    locale
+  );
+  const displaySubtitle = localizeArchetypeSubtitle(
+    bot.personaConfig.archetypeSubtitle,
+    locale
+  );
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
@@ -734,18 +840,24 @@ export default function PublicBotChallengePage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded border border-slate-700 bg-arena-950 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-300">
-                {bot.personaConfig.archetypeTitle}
+                {displayArchetype}
               </span>
               <span className="rounded border border-slate-700 bg-arena-950 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-300">
                 ~{bot.estimatedElo} ELO
               </span>
             </div>
             <h1 className="mt-2 text-2xl sm:text-3xl font-bold text-white">
-              Défi Officiel : Affronte le {bot.botName}
+              {tx(
+                `Official Challenge: Play ${displayBotName}`,
+                `Défi Officiel : Affronte le ${displayBotName}`
+              )}
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-              {bot.personaConfig.archetypeSubtitle} • Calibré sur{" "}
-              {bot.gamesAnalyzed} partie(s) réelles de {bot.ownerDisplayName}
+              {displaySubtitle} •{" "}
+              {tx(
+                `Calibrated from ${bot.gamesAnalyzed} real game(s) by ${bot.ownerDisplayName}`,
+                `Calibré sur ${bot.gamesAnalyzed} partie(s) réelles de ${bot.ownerDisplayName}`
+              )}
             </p>
           </div>
 
@@ -754,7 +866,9 @@ export default function PublicBotChallengePage() {
             onClick={handleCopyChallengeUrl}
             className="rounded-md border border-slate-700 bg-arena-950 px-4 py-2.5 text-xs font-bold text-emerald-300 hover:bg-slate-800"
           >
-            {copiedUrl ? "Lien copié !" : "Partager ce Défi"}
+            {copiedUrl
+              ? tx("Link copied!", "Lien copié !")
+              : tx("Share Challenge", "Partager ce Défi")}
           </button>
         </div>
       </div>
@@ -776,14 +890,17 @@ export default function PublicBotChallengePage() {
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
               <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                 <span className="text-xs font-semibold text-slate-400">
-                  Joueur :
+                  {tx("Player:", "Joueur :")}
                 </span>
                 <input
                   type="text"
                   maxLength={28}
                   value={challengerName}
                   onChange={(e) => setCustomChallengerName(e.target.value)}
-                  placeholder="Ton pseudo pour le classement..."
+                  placeholder={tx(
+                    "Your leaderboard nickname...",
+                    "Ton pseudo pour le classement..."
+                  )}
                   className="w-full rounded-md border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-bold text-white focus:border-emerald-600 focus:outline-none"
                 />
               </div>
@@ -796,11 +913,11 @@ export default function PublicBotChallengePage() {
                     startNewChallenge(challengerColor, nextTc);
                   }}
                   className="rounded-md border border-slate-700 bg-arena-950 px-2.5 py-1.5 font-mono text-xs font-semibold text-emerald-300 focus:border-emerald-600 focus:outline-none"
-                  title="Cadence de la pendule"
+                  title={tx("Chess clock time control", "Cadence de la pendule")}
                 >
                   {TIME_CONTROL_PRESETS.map((tc) => (
                     <option key={tc.id} value={tc.id}>
-                      {tc.label}
+                      {localizeTimeControlLabel(tc.label, locale)}
                     </option>
                   ))}
                 </select>
@@ -814,7 +931,7 @@ export default function PublicBotChallengePage() {
                       : "bg-arena-950 text-slate-400 border border-slate-800"
                   }`}
                 >
-                  Blancs
+                  {tx("White", "Blancs")}
                 </button>
                 <button
                   type="button"
@@ -825,7 +942,7 @@ export default function PublicBotChallengePage() {
                       : "bg-arena-950 text-slate-400 border border-slate-800"
                   }`}
                 >
-                  Noirs
+                  {tx("Black", "Noirs")}
                 </button>
                 <button
                   type="button"
@@ -834,7 +951,7 @@ export default function PublicBotChallengePage() {
                   }
                   className="rounded border border-slate-700 bg-arena-950 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
                 >
-                  Nouvelle partie
+                  {tx("New Game", "Nouvelle partie")}
                 </button>
               </div>
             </div>
@@ -843,10 +960,13 @@ export default function PublicBotChallengePage() {
             <div className="mt-4 rounded-lg border border-slate-800 bg-arena-950 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-emerald-300">
-                  {bot.botName}{" "}
+                  {displayBotName}{" "}
                   {cloneThinking && (
                     <span className="ml-1 text-[10px] text-amber-300">
-                      (réfléchit comme {bot.ownerDisplayName}...)
+                      {tx(
+                        `(thinking like ${bot.ownerDisplayName}...)`,
+                        `(réfléchit comme ${bot.ownerDisplayName}...)`
+                      )}
                     </span>
                   )}
                 </span>
@@ -854,9 +974,15 @@ export default function PublicBotChallengePage() {
                   {cloneDecision && (
                     <span className="rounded border border-slate-700 bg-arena-900 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
                       {cloneDecision.source === "opening_book"
-                        ? `Répertoire de ${bot.ownerDisplayName} (${cloneDecision.bookFrequencyPct}%)`
+                        ? tx(
+                            `${bot.ownerDisplayName}'s Repertoire (${cloneDecision.bookFrequencyPct}%)`,
+                            `Répertoire de ${bot.ownerDisplayName} (${cloneDecision.bookFrequencyPct}%)`
+                          )
                         : cloneDecision.source === "human_imprecision"
-                        ? "Imprécision humaine fidèle"
+                        ? tx(
+                            "Faithful human inaccuracy",
+                            "Imprécision humaine fidèle"
+                          )
                         : "StyleVector Multi-PV"}
                     </span>
                   )}
@@ -865,7 +991,7 @@ export default function PublicBotChallengePage() {
                       className={`rounded border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${
                         !matchResult.over && activeTurnColor === botColor
                           ? botClockMs < 20_000
-                            ? "border-rose-500/50 bg-rose-500/15 text-rose-300"
+                            ? "border-slate-700 bg-rose-500/15 text-rose-300"
                             : "border-slate-600 bg-emerald-500/15 text-emerald-300"
                           : "border-slate-800 bg-arena-900 text-slate-400"
                       }`}
@@ -876,7 +1002,7 @@ export default function PublicBotChallengePage() {
                 </div>
               </div>
               <p className="mt-1.5 text-xs sm:text-sm italic text-slate-200">
-                « {speechBubble} »
+                &ldquo;{speechBubble}&rdquo;
               </p>
             </div>
 
@@ -890,9 +1016,12 @@ export default function PublicBotChallengePage() {
                     </h4>
                     <p className="text-xs text-emerald-300 mt-0.5">
                       {submittedMatchId
-                        ? "Défi homologué sur le Tableau des Scores et Radar comparatif mis à jour."
+                        ? tx(
+                            "Challenge recorded on the Leaderboard and Radar Comparator updated.",
+                            "Défi homologué sur le Tableau des Scores et Radar comparatif mis à jour."
+                          )
                         : submittingMatch
-                        ? "Enregistrement du score..."
+                        ? tx("Saving score...", "Enregistrement du score...")
                         : ""}
                     </p>
                   </div>
@@ -903,7 +1032,7 @@ export default function PublicBotChallengePage() {
                         onClick={handleExportChallengePgn}
                         className="rounded-md border border-slate-700 bg-emerald-500/10 px-3.5 py-2 font-mono text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
                       >
-                        Exporter PGN Annoté
+                        {tx("Export Annotated PGN", "Exporter PGN Annoté")}
                       </button>
                     )}
                     <button
@@ -911,7 +1040,7 @@ export default function PublicBotChallengePage() {
                       onClick={() => startNewChallenge(challengerColor)}
                       className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
                     >
-                      Revanche immédiate
+                      {tx("Instant Rematch", "Revanche immédiate")}
                     </button>
                   </div>
                 </div>
@@ -943,7 +1072,7 @@ export default function PublicBotChallengePage() {
                     className={`rounded-md border px-3 py-1 font-mono text-sm font-bold tracking-wider ${
                       !matchResult.over && activeTurnColor === challengerColor
                         ? challengerClockMs < 20_000
-                          ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
+                          ? "border-slate-700 bg-rose-500/20 text-rose-300"
                           : "border-slate-600 bg-emerald-500/15 text-emerald-300"
                         : "border-slate-800 bg-arena-950 text-slate-400"
                     }`}
@@ -952,7 +1081,7 @@ export default function PublicBotChallengePage() {
                   </div>
                 )}
                 <div className="font-mono text-xs text-slate-400">
-                  Coups joués :{" "}
+                  {tx("Moves played:", "Coups joués :")}{" "}
                   <strong className="text-white">
                     {Math.ceil(movesSan.length / 2)}
                   </strong>
@@ -966,7 +1095,10 @@ export default function PublicBotChallengePage() {
                   disabled={submittingMatch}
                   className="rounded-md bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
                 >
-                  Homologuer le duel &amp; Comparer nos styles
+                  {tx(
+                    "Record Duel & Compare Styles",
+                    "Homologuer le duel & Comparer nos styles"
+                  )}
                 </button>
               )}
             </div>

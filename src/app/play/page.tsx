@@ -21,6 +21,8 @@ import {
 } from "@/lib/time-controls";
 import { detectOpening } from "@/lib/openings";
 import { buildAnnotatedPgn } from "@/lib/pgn-exporter";
+import { localizeTimeControlLabel } from "@/lib/i18n";
+import { useLanguage } from "@/components/LanguageProvider";
 import { useSession } from "@/components/SessionProvider";
 import { PostGameReportPanel } from "@/components/PostGameReportPanel";
 import type {
@@ -30,11 +32,46 @@ import type {
 } from "@/types/chess";
 
 const AI_LEVELS = [
-  { level: 1, name: "Niveau 1 : Novice", elo: "~850 ELO", desc: "Joue vite, commet des erreurs tactiques" },
-  { level: 2, name: "Niveau 2 : Amateur", elo: "~1150 ELO", desc: "Connaît les principes de base" },
-  { level: 3, name: "Niveau 3 : Joueur de Club", elo: "~1450 ELO", desc: "Répertoire d'ouvertures et tactique solide" },
-  { level: 4, name: "Niveau 4 : Avancé", elo: "~1750 ELO", desc: "Calcul multi-coups et structure de pions" },
-  { level: 5, name: "Niveau 5 : Maître Tactique", elo: "~2050 ELO", desc: "Précision maximale sans concession" },
+  {
+    level: 1,
+    nameEn: "Level 1: Novice",
+    nameFr: "Niveau 1 : Novice",
+    elo: "~850 ELO",
+    descEn: "Plays fast, makes frequent tactical slips",
+    descFr: "Joue vite, commet des erreurs tactiques",
+  },
+  {
+    level: 2,
+    nameEn: "Level 2: Amateur",
+    nameFr: "Niveau 2 : Amateur",
+    elo: "~1150 ELO",
+    descEn: "Follows basic opening principles",
+    descFr: "Connaît les principes de base",
+  },
+  {
+    level: 3,
+    nameEn: "Level 3: Club Player",
+    nameFr: "Niveau 3 : Joueur de Club",
+    elo: "~1450 ELO",
+    descEn: "Solid opening repertoire and tactical awareness",
+    descFr: "Répertoire d'ouvertures et tactique solide",
+  },
+  {
+    level: 4,
+    nameEn: "Level 4: Advanced",
+    nameFr: "Niveau 4 : Avancé",
+    elo: "~1750 ELO",
+    descEn: "Multi-move calculation and pawn structure",
+    descFr: "Calcul multi-coups et structure de pions",
+  },
+  {
+    level: 5,
+    nameEn: "Level 5: Tactical Master",
+    nameFr: "Niveau 5 : Maître Tactique",
+    elo: "~2050 ELO",
+    descEn: "Maximum tactical accuracy with zero mercy",
+    descFr: "Précision maximale sans concession",
+  },
 ];
 
 interface RawRecordedMove {
@@ -50,6 +87,7 @@ interface RawRecordedMove {
 
 export default function PlayArenaPage() {
   const { user, refreshSession } = useSession();
+  const { locale, tx } = useLanguage();
 
   const [chess] = useState<Chess>(() => new Chess());
   const [fen, setFen] = useState<string>(chess.fen());
@@ -672,7 +710,7 @@ export default function PlayArenaPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-base sm:text-lg font-bold text-white">
-              Arène de Calibration contre l&apos;IA
+              {tx("AI Calibration Arena", "Arène de Calibration contre l'IA")}
             </h1>
             {gameStatus.over && (
               <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
@@ -682,8 +720,14 @@ export default function PlayArenaPage() {
           </div>
           <p className="text-xs text-slate-400">
             {gameStatus.over
-              ? "Bilan post-partie : inspecte la barre d'évaluation et l'analyse de chacun de tes coups."
-              : "Conditions réelles : l'évaluation et l'analyse des coups sont masquées jusqu'à la fin de la partie."}
+              ? tx(
+                  "Post-game report: inspect the eval bar and engine feedback for every move.",
+                  "Bilan post-partie : inspecte la barre d'évaluation et l'analyse de chacun de tes coups."
+                )
+              : tx(
+                  "Real match conditions: evaluation and move analysis stay hidden until the game ends.",
+                  "Conditions réelles : l'évaluation et l'analyse des coups sont masquées jusqu'à la fin de la partie."
+                )}
           </p>
         </div>
 
@@ -695,11 +739,11 @@ export default function PlayArenaPage() {
               startNewGame(playerColor, aiLevel, nextTc);
             }}
             className="rounded-md border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs font-semibold text-emerald-300 focus:border-emerald-600 focus:outline-none"
-            title="Cadence de la pendule"
+            title={tx("Time control", "Cadence de la pendule")}
           >
             {TIME_CONTROL_PRESETS.map((tc) => (
               <option key={tc.id} value={tc.id}>
-                {tc.label}
+                {localizeTimeControlLabel(tc.label, locale)}
               </option>
             ))}
           </select>
@@ -711,7 +755,7 @@ export default function PlayArenaPage() {
           >
             {AI_LEVELS.map((l) => (
               <option key={l.level} value={l.level}>
-                {l.name} ({l.elo})
+                {locale === "fr" ? l.nameFr : l.nameEn} ({l.elo})
               </option>
             ))}
           </select>
@@ -726,7 +770,7 @@ export default function PlayArenaPage() {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              Blancs
+              {tx("White", "Blancs")}
             </button>
             <button
               type="button"
@@ -737,7 +781,7 @@ export default function PlayArenaPage() {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              Noirs
+              {tx("Black", "Noirs")}
             </button>
           </div>
 
@@ -749,9 +793,9 @@ export default function PlayArenaPage() {
               )
             }
             className="rounded-md border border-slate-700 bg-arena-950 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
-            title="Retourner l'échiquier"
+            title={tx("Flip board", "Retourner l'échiquier")}
           >
-            Inverser
+            {tx("Flip", "Inverser")}
           </button>
 
           <button
@@ -759,7 +803,7 @@ export default function PlayArenaPage() {
             onClick={() => startNewGame(playerColor, aiLevel, timeControlId)}
             className="rounded-md bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
           >
-            Nouvelle Partie
+            {tx("New Game", "Nouvelle Partie")}
           </button>
         </div>
       </div>
@@ -774,17 +818,31 @@ export default function PlayArenaPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-white">
-                    Moteur P-Chess{" "}
-                    {AI_LEVELS.find((l) => l.level === aiLevel)?.name}
+                    {tx("P-Chess Engine", "Moteur P-Chess")}{" "}
+                    {(() => {
+                      const found = AI_LEVELS.find((l) => l.level === aiLevel);
+                      return found
+                        ? locale === "fr"
+                          ? found.nameFr
+                          : found.nameEn
+                        : "";
+                    })()}
                   </span>
                   {aiThinking && (
                     <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                      Tour de l&apos;IA...
+                      {tx("AI thinking...", "Tour de l'IA...")}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  {AI_LEVELS.find((l) => l.level === aiLevel)?.desc}
+                  {(() => {
+                    const found = AI_LEVELS.find((l) => l.level === aiLevel);
+                    return found
+                      ? locale === "fr"
+                        ? found.descFr
+                        : found.descEn
+                      : "";
+                  })()}
                 </p>
               </div>
 
@@ -805,11 +863,11 @@ export default function PlayArenaPage() {
 
                 {gameStatus.over ? (
                   <span className="rounded-md bg-arena-950 px-2.5 py-1 font-mono text-xs font-bold text-emerald-300 border border-slate-700">
-                    Éval : {formattedEval}
+                    {tx("Eval:", "Éval :")} {formattedEval}
                   </span>
                 ) : (
                   <span className="rounded-md bg-arena-950 px-2.5 py-1 text-[11px] font-medium text-slate-400 border border-slate-800">
-                    Sans assistance
+                    {tx("Unassisted", "Sans assistance")}
                   </span>
                 )}
               </div>
@@ -828,10 +886,10 @@ export default function PlayArenaPage() {
                     style={{ height: `${whiteBarPercent}%` }}
                   />
                   <span className="absolute top-1.5 inset-x-0 text-center text-[9px] font-bold text-slate-300">
-                    N
+                    {tx("B", "N")}
                   </span>
                   <span className="absolute bottom-1.5 inset-x-0 text-center text-[9px] font-bold text-slate-950">
-                    B
+                    {tx("W", "B")}
                   </span>
                 </div>
               )}
@@ -869,12 +927,19 @@ export default function PlayArenaPage() {
                 </div>
                 <div>
                   <span className="text-xs font-bold text-white">
-                    {user?.displayName ?? "Joueur"} (Toi)
+                    {user?.displayName ?? tx("Player", "Joueur")} (
+                    {tx("You", "Toi")})
                   </span>
                   <p className="font-mono text-[11px] text-slate-400">
-                    {Math.ceil(movesSan.length / 2)} coup
-                    {Math.ceil(movesSan.length / 2) > 1 ? "s" : ""} joué
-                    {Math.ceil(movesSan.length / 2) > 1 ? "s" : ""}
+                    {Math.ceil(movesSan.length / 2)}{" "}
+                    {tx(
+                      Math.ceil(movesSan.length / 2) === 1
+                        ? "move played"
+                        : "moves played",
+                      Math.ceil(movesSan.length / 2) > 1
+                        ? "coups joués"
+                        : "coup joué"
+                    )}
                   </p>
                 </div>
               </div>
@@ -887,7 +952,7 @@ export default function PlayArenaPage() {
                     disabled={savingGame}
                     className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
                   >
-                    Terminer &amp; Analyser la partie
+                    {tx("Finish & Analyze", "Terminer & Analyser la partie")}
                   </button>
                 )}
 
@@ -897,7 +962,7 @@ export default function PlayArenaPage() {
                     onClick={handleResignOrConclude}
                     className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-white"
                   >
-                    Recommencer
+                    {tx("Restart", "Recommencer")}
                   </button>
                 )}
 
@@ -925,35 +990,47 @@ export default function PlayArenaPage() {
             <>
               <div className="rounded-xl border border-slate-800 bg-arena-900 p-5">
                 <h2 className="text-sm font-bold text-white">
-                  Mode Calibration Naturelle (Sans Biais)
+                  {tx(
+                    "Natural Calibration Mode (Bias-Free)",
+                    "Mode Calibration Naturelle (Sans Biais)"
+                  )}
                 </h2>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Pour cloner fidèlement ton vrai style de jeu, la barre
-                  d&apos;évaluation et l&apos;analyse des coups (meilleur coup,
-                  imprécisions, gaffes) sont{" "}
+                  {tx(
+                    "To faithfully model your real chess style, the evaluation bar and move feedback (best moves, inaccuracies, blunders) stay ",
+                    "Pour cloner fidèlement ton vrai style de jeu, la barre d'évaluation et l'analyse des coups (meilleur coup, imprécisions, gaffes) sont "
+                  )}
                   <strong className="text-slate-200">
-                    masquées pendant la partie
-                  </strong>{" "}
-                  et s&apos;afficheront dès la fin du match.
+                    {tx("hidden during the game", "masquées pendant la partie")}
+                  </strong>
+                  {tx(
+                    " and unlock as soon as the match finishes.",
+                    " et s'afficheront dès la fin du match."
+                  )}
                 </p>
               </div>
 
               <div className="flex-1 flex flex-col rounded-xl border border-slate-800 bg-arena-900 p-5 min-h-[360px] max-h-[460px]">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                   <h3 className="text-sm font-bold text-white">
-                    Feuille de Partie (Notation PGN)
+                    {tx("Score Sheet (PGN Notation)", "Feuille de Partie (Notation PGN)")}
                   </h3>
                   <span className="font-mono text-xs text-slate-400">
-                    {movePairs.length} coup{movePairs.length > 1 ? "s" : ""}
+                    {movePairs.length}{" "}
+                    {tx(
+                      movePairs.length === 1 ? "move" : "moves",
+                      movePairs.length > 1 ? "coups" : "coup"
+                    )}
                   </span>
                 </div>
 
                 {movePairs.length === 0 ? (
                   <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-500">
                     <p className="text-xs">
-                      Joue ton premier coup sur l&apos;échiquier. Dès que tu as
-                      joué au moins 2 coups complets, tu peux conclure la partie
-                      à tout moment pour lancer le bilan d&apos;analyse.
+                      {tx(
+                        "Play your first move on the board. Once you have played at least 2 full moves, you can finish the game anytime to unlock the full analysis report.",
+                        "Joue ton premier coup sur l'échiquier. Dès que tu as joué au moins 2 coups complets, tu peux conclure la partie à tout moment pour lancer le bilan d'analyse."
+                      )}
                     </p>
                   </div>
                 ) : (

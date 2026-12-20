@@ -120,10 +120,17 @@ describe("P-Chess Full Browser E2E Journey (Playwright Chromium)", () => {
       }
     });
 
-    // 1. Home page & guest session initialization
+    // 1. Home page & guest session initialization (English default) + EN/FR switcher check
     await page.goto(baseUrl, { waitUntil: "networkidle" });
     await page.getByText(/P-CHESS/i).first().waitFor({ timeout: 10_000 });
-    await page.getByText(/Joueur #/i).first().waitFor({ timeout: 10_000 });
+    await page.getByText(/Player #/i).first().waitFor({ timeout: 10_000 });
+    await page.getByRole("link", { name: /^AI Arena$/i }).first().waitFor({ timeout: 10_000 });
+
+    // Toggle to French and verify live translation, then switch back to English
+    await page.getByRole("button", { name: /^FR$/ }).click();
+    await page.getByRole("link", { name: /^Arène IA$/i }).first().waitFor({ timeout: 5_000 });
+    await page.getByRole("button", { name: /^EN$/ }).click();
+    await page.getByRole("link", { name: /^AI Arena$/i }).first().waitFor({ timeout: 5_000 });
 
     // 2. Play Arena: play 1. e4 via click-to-move and verify Web Worker AI replies
     await page.goto(`${baseUrl}/play`, { waitUntil: "networkidle" });
@@ -142,47 +149,47 @@ describe("P-Chess Full Browser E2E Journey (Playwright Chromium)", () => {
 
     // 3. Games & Import: inject 3-game preset pack in 1 click
     await page.goto(`${baseUrl}/games`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Packs de Style/i }).click();
-    await page.getByRole("button", { name: /Injecter ces 3 parties/i }).first().click();
-    await page.getByText(/3 parties du/i).first().waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /Style Packs/i }).click();
+    await page.getByRole("button", { name: /Inject these 3 games/i }).first().click();
+    await page.getByText(/3 games from/i).first().waitFor({ timeout: 60_000 });
 
-    // 4. Clone Lab: generate Clone IA, verify Radar + OpeningTrie + Duel Arena +1 Coup
+    // 4. Clone Lab: generate AI Clone, verify Radar + OpeningTrie + Duel Arena +1 Move
     await page.goto(`${baseUrl}/clone`, { waitUntil: "networkidle" });
     const generateBtn = page.getByRole("button", {
-      name: /Générer mon Clone/i,
+      name: /Generate my AI Clone/i,
     }).first();
     await generateBtn.waitFor({ timeout: 10_000 });
     await generateBtn.click();
 
-    await page.getByText(/Force Estimée/i).waitFor({ timeout: 15_000 });
-    await page.getByRole("button", { name: /Exporter ADN \(\.json\)/i }).waitFor({
+    await page.getByText(/Estimated Strength/i).waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: /Export DNA \(\.json\)/i }).waitFor({
       timeout: 10_000,
     });
 
-    // Switch to Duel Arena tab and run +1 Coup via Web Worker
-    const duelTabBtn = page.getByRole("button", { name: /Duel de Clones/i });
+    // Switch to Duel Arena tab and run +1 Move via Web Worker
+    const duelTabBtn = page.getByRole("button", { name: /Clone Duel/i });
     if (await duelTabBtn.isVisible()) {
       await duelTabBtn.click();
     }
-    const stepDuelBtn = page.getByRole("button", { name: /\+1 Coup/i });
+    const stepDuelBtn = page.getByRole("button", { name: /\+1 Move/i });
     await stepDuelBtn.waitFor({ timeout: 10_000 });
     await stepDuelBtn.click();
     await page.getByText(/1\.\s*[a-zA-Z0-9+-]+/).first().waitFor({ timeout: 10_000 });
 
-    // 5. Public Clones Directory (/clones) -> verify our clone is listed and click "Défier ce Clone"
+    // 5. Public Clones Directory (/clones) -> verify our clone is listed and click "Challenge this Clone"
     await page.goto(`${baseUrl}/clones`, { waitUntil: "networkidle" });
-    const challengeLink = page.getByRole("link", { name: /Défier ce Clone/i }).first();
+    const challengeLink = page.getByRole("link", { name: /Challenge this Clone/i }).first();
     await challengeLink.waitFor({ timeout: 10_000 });
     await challengeLink.click();
 
     // 6. Public Challenge Page (/bot/[slug]) -> verify interactive board & Clone response
     await page.waitForURL(/\/bot\/.+/, { timeout: 10_000 });
-    await page.getByText(/Défi Officiel/i).waitFor({ timeout: 10_000 });
+    await page.getByText(/Official Challenge/i).waitFor({ timeout: 10_000 });
     await page.locator('[data-square="e2"]').waitFor({ timeout: 10_000 });
     await page.locator('[data-square="e2"]').click();
     await page.locator('[data-square="e4"]').click();
     await page.waitForFunction(
-      () => /Coups joués\s*:\s*1/.test(document.body.innerText),
+      () => /Moves played\s*:\s*1/.test(document.body.innerText),
       { timeout: 10_000 }
     );
 

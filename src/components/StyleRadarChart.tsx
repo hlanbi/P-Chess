@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useLanguage } from "@/components/LanguageProvider";
 import type { StyleVector } from "@/types/chess";
 
 interface StyleRadarChartProps {
@@ -16,22 +17,24 @@ const AXES: Array<{
     StyleVector,
     "aggression" | "precision" | "solidity" | "complexity" | "speed"
   >;
-  label: string;
+  en: string;
+  fr: string;
 }> = [
-  { key: "aggression", label: "Agressivité" },
-  { key: "precision", label: "Précision" },
-  { key: "solidity", label: "Solidité" },
-  { key: "complexity", label: "Chaos / Risque" },
-  { key: "speed", label: "Cadence" },
+  { key: "aggression", en: "Aggression", fr: "Agressivité" },
+  { key: "precision", en: "Precision", fr: "Précision" },
+  { key: "solidity", en: "Solidity", fr: "Solidité" },
+  { key: "complexity", en: "Chaos / Risk", fr: "Chaos / Risque" },
+  { key: "speed", en: "Tempo", fr: "Cadence" },
 ];
 
 export function StyleRadarChart({
   styleVector,
   compareVector = null,
-  primaryLabel = "Clone IA",
+  primaryLabel = "AI Clone",
   compareLabel = "Challenger",
   size = 290,
 }: StyleRadarChartProps) {
+  const { locale } = useLanguage();
   const center = size / 2;
   const radius = size * 0.34;
   const levels = [0.25, 0.5, 0.75, 1.0];
@@ -143,7 +146,7 @@ export function StyleRadarChart({
                 textAnchor="middle"
                 className="fill-slate-300 text-[10px] font-semibold"
               >
-                {axis.label}
+                {locale === "fr" ? axis.fr : axis.en}
               </text>
               <text
                 x={labelPos.x}

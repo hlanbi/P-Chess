@@ -4,10 +4,12 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/components/SessionProvider";
+import { useLanguage } from "@/components/LanguageProvider";
 
 export function Navbar() {
   const pathname = usePathname();
   const { user, loading, setUser, refreshSession } = useSession();
+  const { locale, setLocale, tx } = useLanguage();
   const [modalOpen, setModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"profile" | "login">("profile");
 
@@ -60,7 +62,7 @@ export function Navbar() {
       if (!res.ok) {
         setStatusMsg({
           type: "error",
-          text: data.error || "Erreur lors de la sauvegarde",
+          text: data.error || tx("Failed to save profile", "Erreur lors de la sauvegarde"),
         });
       } else {
         setUser(data.user);
@@ -69,12 +71,12 @@ export function Navbar() {
         setStatusMsg({
           type: "success",
           text: data.user.isGuest
-            ? "Profil mis à jour."
-            : "Compte sécurisé et mis à jour.",
+            ? tx("Profile updated.", "Profil mis à jour.")
+            : tx("Account secured and updated.", "Compte sécurisé et mis à jour."),
         });
       }
     } catch {
-      setStatusMsg({ type: "error", text: "Erreur réseau." });
+      setStatusMsg({ type: "error", text: tx("Network error.", "Erreur réseau.") });
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +101,7 @@ export function Navbar() {
       if (!res.ok) {
         setStatusMsg({
           type: "error",
-          text: data.error || "Échec de connexion",
+          text: data.error || tx("Login failed", "Échec de connexion"),
         });
       } else {
         setUser(data.user);
@@ -108,7 +110,7 @@ export function Navbar() {
         await refreshSession();
       }
     } catch {
-      setStatusMsg({ type: "error", text: "Erreur réseau." });
+      setStatusMsg({ type: "error", text: tx("Network error.", "Erreur réseau.") });
     } finally {
       setSubmitting(false);
     }
@@ -147,11 +149,11 @@ export function Navbar() {
   };
 
   const navItems = [
-    { href: "/", label: "QG & Progression" },
-    { href: "/play", label: "Arène IA" },
-    { href: "/games", label: "Parties & Import" },
-    { href: "/clone", label: "Mon Clone IA" },
-    { href: "/clones", label: "Clones Publics" },
+    { href: "/", label: tx("HQ & Progress", "QG & Progression") },
+    { href: "/play", label: tx("AI Arena", "Arène IA") },
+    { href: "/games", label: tx("Games & Import", "Parties & Import") },
+    { href: "/clone", label: tx("My AI Clone", "Mon Clone IA") },
+    { href: "/clones", label: tx("Public Clones", "Clones Publics") },
   ];
 
   const isNavActive = (href: string) =>
@@ -178,7 +180,7 @@ export function Navbar() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 hidden sm:block">
-                  Clonage comportemental d&apos;échecs
+                  {tx("Behavioral chess cloning", "Clonage comportemental d'échecs")}
                 </p>
               </div>
             </Link>
@@ -203,7 +205,37 @@ export function Navbar() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Language Toggle (EN / FR) */}
+            <div
+              className="flex items-center rounded-lg border border-slate-800 bg-arena-900 p-0.5 font-mono text-[11px] font-bold"
+              role="group"
+              aria-label="Language switcher"
+            >
+              <button
+                type="button"
+                onClick={() => setLocale("en")}
+                className={`rounded-md px-2 py-1 transition-colors ${
+                  locale === "en"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale("fr")}
+                className={`rounded-md px-2 py-1 transition-colors ${
+                  locale === "fr"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                FR
+              </button>
+            </div>
+
             {loading ? (
               <div className="h-9 w-36 animate-pulse rounded-lg bg-slate-800" />
             ) : user ? (
@@ -226,11 +258,17 @@ export function Navbar() {
                           : "bg-emerald-500/10 text-emerald-400"
                       }`}
                     >
-                      {user.isGuest ? "Invité" : "Vérifié"}
+                      {user.isGuest
+                        ? tx("Guest", "Invité")
+                        : tx("Verified", "Vérifié")}
                     </span>
                   </div>
                   <p className="font-mono text-[11px] text-slate-400">
-                    {user.gamesCount} partie{user.gamesCount > 1 ? "s" : ""}
+                    {user.gamesCount}{" "}
+                    {tx(
+                      user.gamesCount === 1 ? "game" : "games",
+                      user.gamesCount > 1 ? "parties" : "partie"
+                    )}
                   </p>
                 </div>
               </button>
@@ -265,13 +303,13 @@ export function Navbar() {
           <div className="w-full max-w-md rounded-xl border border-slate-800 bg-arena-900 p-6">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <h2 className="text-base font-bold text-white">
-                Gestion du Profil &amp; Session
+                {tx("Profile & Session Management", "Gestion du Profil & Session")}
               </h2>
               <button
                 onClick={() => setModalOpen(false)}
                 className="rounded-md px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
               >
-                Fermer
+                {tx("Close", "Fermer")}
               </button>
             </div>
 
@@ -288,7 +326,10 @@ export function Navbar() {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Mon Profil ({user.isGuest ? "Invité" : "Sécurisé"})
+                {tx(
+                  `My Profile (${user.isGuest ? "Guest" : "Secured"})`,
+                  `Mon Profil (${user.isGuest ? "Invité" : "Sécurisé"})`
+                )}
               </button>
               <button
                 type="button"
@@ -302,7 +343,7 @@ export function Navbar() {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Connexion / Autre profil
+                {tx("Sign In / Switch", "Connexion / Autre profil")}
               </button>
             </div>
 
@@ -322,7 +363,10 @@ export function Navbar() {
               <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Nom du joueur (affiché sur ton Clone IA)
+                    {tx(
+                      "Display Name (shown on your AI Clone)",
+                      "Nom du joueur (affiché sur ton Clone IA)"
+                    )}
                   </label>
                   <input
                     type="text"
@@ -332,13 +376,13 @@ export function Navbar() {
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3.5 py-2 text-sm text-white focus:border-emerald-600 focus:outline-none"
-                    placeholder="Ex: Magnus, Maxime..."
+                    placeholder={tx("e.g., Magnus, Alex...", "Ex: Magnus, Maxime...")}
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Identifiant unique (Username)
+                    {tx("Unique Username", "Identifiant unique (Username)")}
                   </label>
                   <input
                     type="text"
@@ -354,20 +398,35 @@ export function Navbar() {
                 <div className="rounded-lg border border-slate-800 bg-arena-950 p-3.5">
                   <div className="text-xs font-semibold text-amber-300 mb-1">
                     {user.isGuest
-                      ? "Verrouiller ce compte invité (Optionnel)"
-                      : "Modifier le mot de passe (Optionnel)"}
+                      ? tx(
+                          "Lock this guest account (Optional)",
+                          "Verrouiller ce compte invité (Optionnel)"
+                        )
+                      : tx(
+                          "Change password (Optional)",
+                          "Modifier le mot de passe (Optionnel)"
+                        )}
                   </div>
                   <p className="text-[11px] text-slate-400 mb-2.5">
                     {user.isGuest
-                      ? "Ajoute un mot de passe pour retrouver ton clone sur un autre appareil."
-                      : "Laisse vide pour conserver ton mot de passe actuel."}
+                      ? tx(
+                          "Add a password to access your clone from another device.",
+                          "Ajoute un mot de passe pour retrouver ton clone sur un autre appareil."
+                        )
+                      : tx(
+                          "Leave blank to keep your current password.",
+                          "Laisse vide pour conserver ton mot de passe actuel."
+                        )}
                   </p>
                   {!user.isGuest && (
                     <input
                       type="password"
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="Mot de passe actuel (si modification)"
+                      placeholder={tx(
+                        "Current password (if changing)",
+                        "Mot de passe actuel (si modification)"
+                      )}
                       className="mb-2 w-full rounded-lg border border-slate-700 bg-arena-900 px-3.5 py-2 text-sm text-white focus:border-emerald-600 focus:outline-none"
                     />
                   )}
@@ -377,7 +436,10 @@ export function Navbar() {
                     maxLength={128}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Nouveau mot de passe (8+ caractères)"
+                    placeholder={tx(
+                      "New password (8+ characters)",
+                      "Nouveau mot de passe (8+ caractères)"
+                    )}
                     className="w-full rounded-lg border border-slate-700 bg-arena-900 px-3.5 py-2 text-sm text-white focus:border-emerald-600 focus:outline-none"
                   />
                 </div>
@@ -390,7 +452,7 @@ export function Navbar() {
                       disabled={submitting}
                       className="rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
                     >
-                      Se déconnecter
+                      {tx("Sign out", "Se déconnecter")}
                     </button>
                   ) : (
                     <span />
@@ -401,14 +463,16 @@ export function Navbar() {
                       onClick={() => setModalOpen(false)}
                       className="rounded-md border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
                     >
-                      Annuler
+                      {tx("Cancel", "Annuler")}
                     </button>
                     <button
                       type="submit"
                       disabled={submitting}
                       className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                     >
-                      {submitting ? "Enregistrement..." : "Sauvegarder"}
+                      {submitting
+                        ? tx("Saving...", "Enregistrement...")
+                        : tx("Save", "Sauvegarder")}
                     </button>
                   </div>
                 </div>
@@ -418,20 +482,20 @@ export function Navbar() {
                 <form onSubmit={handleLogin} className="space-y-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      Identifiant (Username)
+                      {tx("Username", "Identifiant (Username)")}
                     </label>
                     <input
                       type="text"
                       required
                       value={loginUsername}
                       onChange={(e) => setLoginUsername(e.target.value)}
-                      placeholder="Ex: alex_chess"
+                      placeholder="e.g. alex_chess"
                       className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3.5 py-2 text-sm text-white focus:border-emerald-600 focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      Mot de passe
+                      {tx("Password", "Mot de passe")}
                     </label>
                     <input
                       type="password"
@@ -447,7 +511,9 @@ export function Navbar() {
                     disabled={submitting}
                     className="w-full rounded-md bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                   >
-                    {submitting ? "Connexion..." : "Se connecter à ce profil"}
+                    {submitting
+                      ? tx("Signing in...", "Connexion...")
+                      : tx("Sign in to this profile", "Se connecter à ce profil")}
                   </button>
                 </form>
 
@@ -458,7 +524,10 @@ export function Navbar() {
                     disabled={submitting}
                     className="w-full rounded-md border border-slate-700 bg-arena-950 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
                   >
-                    Créer une nouvelle session Invité vierge
+                    {tx(
+                      "Start a fresh Guest session",
+                      "Créer une nouvelle session Invité vierge"
+                    )}
                   </button>
                 </div>
               </div>
