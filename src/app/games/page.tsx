@@ -274,23 +274,14 @@ export default function GamesAndImportPage() {
 
     try {
       for (const sample of pack.games) {
-        const parsed = parseAndAnalyzePgn(
-          sample.pgn,
-          sample.playerColor,
-          undefined,
-          sample.avgMoveTimeMs
-        );
-        if (!parsed) continue;
-
         const res = await fetch("/api/games", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            pgn: parsed.pgn,
-            playerColor: parsed.playerColor,
-            result: parsed.result,
+            pgn: sample.pgn,
+            playerColor: sample.playerColor,
+            result: sample.result,
             source: "pgn_import",
-            moveMetrics: parsed.moveMetrics,
           }),
         });
         if (res.ok) importedCount++;

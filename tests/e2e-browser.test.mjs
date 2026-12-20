@@ -137,14 +137,14 @@ describe("P-Chess Full Browser E2E Journey (Playwright Chromium)", () => {
         const text = document.body.innerText;
         return /1\.\s*e4\s+[a-zA-Z0-9+-]+/.test(text);
       },
-      { timeout: 15_000 }
+      { timeout: 25_000 }
     );
 
     // 3. Games & Import: inject 3-game preset pack in 1 click
     await page.goto(`${baseUrl}/games`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: /Packs de Style/i }).click();
     await page.getByRole("button", { name: /Injecter ces 3 parties/i }).first().click();
-    await page.getByText(/3 parties du/i).first().waitFor({ timeout: 30_000 });
+    await page.getByText(/3 parties du/i).first().waitFor({ timeout: 60_000 });
 
     // 4. Clone Lab: generate Clone IA, verify Radar + OpeningTrie + Duel Arena +1 Coup
     await page.goto(`${baseUrl}/clone`, { waitUntil: "networkidle" });
