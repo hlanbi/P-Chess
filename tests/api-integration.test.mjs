@@ -328,5 +328,19 @@ describe("P-Chess API Integration & Security Suite", () => {
 
     const clonesPageRes = await fetch(`${baseUrl}/clones`);
     assert.equal(clonesPageRes.status, 200);
+
+    // Dynamic metadata & per-bot OpenGraph PNG card for /bot/[slug]
+    const botHtmlRes = await fetch(
+      `${baseUrl}/bot/${encodeURIComponent(createdBotSlug)}`
+    );
+    assert.equal(botHtmlRes.status, 200);
+    const botHtml = await botHtmlRes.text();
+    assert.match(botHtml, /IntegrationTester/i);
+
+    const ogImgRes = await fetch(
+      `${baseUrl}/bot/${encodeURIComponent(createdBotSlug)}/opengraph-image`
+    );
+    assert.equal(ogImgRes.status, 200);
+    assert.match(ogImgRes.headers.get("content-type") || "", /image\/png/);
   });
 });
