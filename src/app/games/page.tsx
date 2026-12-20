@@ -92,21 +92,26 @@ export default function GamesAndImportPage() {
   );
   const [rawPgnInput, setRawPgnInput] = useState<string>("");
   const [pgnColor, setPgnColor] = useState<PlayerColor>("w");
+  const [pgnUsername, setPgnUsername] = useState<string>("");
 
   const [extPlatform, setExtPlatform] = useState<"lichess" | "chesscom">(
     "lichess"
   );
   const [extUsername, setExtUsername] = useState<string>("");
-  const [extMaxGames, setExtMaxGames] = useState<number>(6);
+  const [extMaxGames, setExtMaxGames] = useState<number>(40);
   const [extPerfType, setExtPerfType] = useState<
     "all" | "bullet" | "blitz" | "rapid"
   >("all");
   const [autoSyncClone, setAutoSyncClone] = useState<boolean>(true);
+  const [replaceExisting, setReplaceExisting] = useState<boolean>(true);
   const [syncedBotResult, setSyncedBotResult] = useState<{
     slug: string;
     archetype: string;
     estimatedElo: number;
     gamesAnalyzed: number;
+    whiteGamesCount?: number;
+    blackGamesCount?: number;
+    openingFidelityPct?: number;
   } | null>(null);
 
   const [importing, setImporting] = useState<boolean>(false);
@@ -326,7 +331,7 @@ export default function GamesAndImportPage() {
 
   const handleManualPgnImport = async (e: React.FormEvent) => {
     e.preventDefault();
-    const chunks = splitMultiPgn(rawPgnInput, 8);
+    const chunks = splitMultiPgn(rawPgnInput, 25);
     if (chunks.length === 0) return;
 
     setImporting(true);
@@ -335,7 +340,11 @@ export default function GamesAndImportPage() {
 
     try {
       for (const chunk of chunks) {
-        const parsed = parseAndAnalyzePgn(chunk, pgnColor);
+        const parsed = parseAndAnalyzePgn(
+          chunk,
+          pgnColor,
+          pgnUsername.trim() || undefined
+        );
         if (!parsed) continue;
 
         const res = await fetch("/api/games", {
@@ -403,6 +412,7 @@ export default function GamesAndImportPage() {
           maxGames: extMaxGames,
           perfType: extPerfType,
           autoSyncClone,
+          replaceExisting,
         }),
       });
 
@@ -413,7 +423,10 @@ export default function GamesAndImportPage() {
           type: "error",
           text:
             data.error ||
-            `Impossible d'importer les parties de « ${cleanHandle} ».`,
+            tx(
+              `Unable to import games for "${cleanHandle}".`,
+              `Impossible d'importer les parties de « ${cleanHandle} ».`
+            ),
         });
         return;
       }
@@ -424,18 +437,27 @@ export default function GamesAndImportPage() {
       const platformLabel = platform === "lichess" ? "Lichess" : "Chess.com";
       const dupText =
         data.skippedDuplicates > 0
-          ? ` (${data.skippedDuplicates} doublon(s) ignoré(s))`
+          ? tx(
+              ` (${data.skippedDuplicates} duplicate(s) skipped)`,
+              ` (${data.skippedDuplicates} doublon(s) ignoré(s))`
+            )
           : "";
 
       if (data.importedCount === 0 && data.skippedDuplicates > 0) {
         setImportMessage({
           type: "success",
-          text: `Toutes les parties récentes de « ${cleanHandle} » sur ${platformLabel} étaient déjà présentes dans ton laboratoire.`,
+          text: tx(
+            `All recent games for "${cleanHandle}" on ${platformLabel} were already in your lab.`,
+            `Toutes les parties récentes de « ${cleanHandle} » sur ${platformLabel} étaient déjà présentes dans ton laboratoire.`
+          ),
         });
       } else {
         setImportMessage({
           type: "success",
-          text: `${data.importedCount} partie(s) de « ${cleanHandle} » importée(s) et analysée(s) depuis ${platformLabel}${dupText}.`,
+          text: tx(
+            `${data.importedCount} game(s) from "${cleanHandle}" imported from ${platformLabel}${dupText}.`,
+            `${data.importedCount} partie(s) de « ${cleanHandle} » importée(s) et analysée(s) depuis ${platformLabel}${dupText}.`
+          ),
         });
       }
 
@@ -445,7 +467,10 @@ export default function GamesAndImportPage() {
     } catch {
       setImportMessage({
         type: "error",
-        text: "Erreur réseau lors de la connexion à l'API externe.",
+        text: tx(
+          "Network error while connecting to the external chess platform.",
+          "Erreur réseau lors de la connexion à l'API externe."
+        ),
       });
     } finally {
       setImporting(false);
@@ -455,6 +480,29 @@ export default function GamesAndImportPage() {
   const handleExternalImport = async (e: React.FormEvent) => {
     e.preventDefault();
     await executeExternalImport(extPlatform, extUsername);
+  };
+
+  const handleClearAllGames = async () => {
+    if (games.length === 0) return;
+    try {
+      const res = await fetch("/api/games?all=true", { method: "DELETE" });
+      if (res.ok) {
+        await refreshSession();
+        setGames([]);
+        setSelectedGameId(null);
+        setReplayPly(0);
+        setSyncedBotResult(null);
+        setImportMessage({
+          type: "success",
+          text: tx(
+            "Game history cleared. You can now import a clean set of games for your Clone.",
+            "Historique vidé. Tu peux maintenant importer un lot propre de parties pour ton Clone."
+          ),
+        });
+      }
+    } catch (err) {
+      console.error("Clear all games error:", err);
+    }
   };
 
   const handleDeleteGame = async (id: string) => {
@@ -738,33 +786,52 @@ export default function GamesAndImportPage() {
                     onChange={(e) => setExtMaxGames(Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs font-semibold text-slate-200 focus:border-emerald-600 focus:outline-none"
                   >
-                    <option value={4}>4 {tx("games", "parties")}</option>
-                    <option value={6}>6 {tx("games", "parties")}</option>
-                    <option value={10}>10 {tx("games", "parties")}</option>
                     <option value={15}>15 {tx("games", "parties")}</option>
+                    <option value={30}>30 {tx("games", "parties")}</option>
+                    <option value={40}>
+                      40 {tx("games (Default)", "parties (Par défaut)")}
+                    </option>
+                    <option value={60}>60 {tx("games", "parties")}</option>
+                    <option value={80}>80 {tx("games (Max)", "parties (Max)")}</option>
                   </select>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                <label className="flex items-center gap-2.5 cursor-pointer text-xs text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={autoSyncClone}
-                    onChange={(e) => setAutoSyncClone(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-700 bg-arena-950 text-emerald-500 focus:ring-0"
-                  />
-                  <span>
-                    {tx(
-                      "Automatically generate and sync my ",
-                      "Générer et synchroniser automatiquement mon "
-                    )}
-                    <strong className="text-white">
-                      {tx("AI Clone", "Clone IA")}
-                    </strong>
-                    {tx(" after import", " après l'import")}
-                  </span>
-                </label>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={replaceExisting}
+                      onChange={(e) => setReplaceExisting(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-700 bg-arena-950 text-emerald-500 focus:ring-0"
+                    />
+                    <span>
+                      {tx(
+                        "Replace previous games (pure clone)",
+                        "Remplacer les anciennes parties (clone pur)"
+                      )}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={autoSyncClone}
+                      onChange={(e) => setAutoSyncClone(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-700 bg-arena-950 text-emerald-500 focus:ring-0"
+                    />
+                    <span>
+                      {tx(
+                        "Auto-sync my ",
+                        "Synchroniser mon "
+                      )}
+                      <strong className="text-white">
+                        {tx("AI Clone", "Clone IA")}
+                      </strong>
+                    </span>
+                  </label>
+                </div>
 
                 <button
                   type="submit"
@@ -773,12 +840,12 @@ export default function GamesAndImportPage() {
                 >
                   {importing
                     ? tx(
-                        `Fetching ${extPlatform === "lichess" ? "Lichess" : "Chess.com"}...`,
-                        `Aspiration ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} en cours...`
+                        `Fetching ${extMaxGames} games from ${extPlatform === "lichess" ? "Lichess" : "Chess.com"}...`,
+                        `Import de ${extMaxGames} parties depuis ${extPlatform === "lichess" ? "Lichess" : "Chess.com"}...`
                       )
                     : tx(
-                        `Import from ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} & Clone`,
-                        `Importer depuis ${extPlatform === "lichess" ? "Lichess" : "Chess.com"} & Cloner`
+                        `Import ${extMaxGames} games & Clone`,
+                        `Importer ${extMaxGames} parties & Cloner`
                       )}
                 </button>
               </div>
@@ -861,13 +928,23 @@ export default function GamesAndImportPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="text-xs font-semibold text-slate-300">
                 {tx(
-                  "Paste one or more full PGNs (up to 8 games at once):",
-                  "Colle un ou plusieurs PGN complets (jusqu'à 8 parties d'un coup) :"
+                  "Paste one or more full PGNs (up to 25 games at once):",
+                  "Colle un ou plusieurs PGN complets (jusqu'à 25 parties d'un coup) :"
                 )}
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={pgnUsername}
+                  onChange={(e) => setPgnUsername(e.target.value)}
+                  placeholder={tx(
+                    "Optional: your PGN username (auto color)",
+                    "Optionnel : ton pseudo PGN (couleur auto)"
+                  )}
+                  className="w-56 rounded-md border border-slate-700 bg-arena-950 px-2.5 py-1 text-xs text-white focus:border-emerald-600 focus:outline-none"
+                />
                 <span className="text-xs text-slate-400">
-                  {tx("Color you played:", "Couleur jouée par toi :")}
+                  {tx("Fallback color:", "Couleur par défaut :")}
                 </span>
                 <button
                   type="button"
@@ -948,17 +1025,28 @@ export default function GamesAndImportPage() {
           </button>
         </div>
 
-        <span className="font-mono text-xs text-slate-400">
-          {labViewMode === "trainer"
-            ? tx(
-                `${puzzleSolvedIds.length} / ${blunderPuzzles.length} puzzles solved`,
-                `${puzzleSolvedIds.length} / ${blunderPuzzles.length} défis corrigés`
-              )
-            : tx(
-                "Click a game to replay every move",
-                "Clique sur une partie pour rejouer chaque coup"
-              )}
-        </span>
+        <div className="flex items-center gap-3">
+          {games.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAllGames}
+              className="rounded-md border border-slate-700 bg-arena-950 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/10"
+            >
+              {tx("Clear history", "Vider l'historique")}
+            </button>
+          )}
+          <span className="font-mono text-xs text-slate-400">
+            {labViewMode === "trainer"
+              ? tx(
+                  `${puzzleSolvedIds.length} / ${blunderPuzzles.length} puzzles solved`,
+                  `${puzzleSolvedIds.length} / ${blunderPuzzles.length} défis corrigés`
+                )
+              : tx(
+                  "Click a game to replay every move",
+                  "Clique sur une partie pour rejouer chaque coup"
+                )}
+          </span>
+        </div>
       </div>
 
       {/* Main Content: Games List + Interactive Replay Inspector OR Blunder Trainer */}

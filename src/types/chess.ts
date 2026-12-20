@@ -1,6 +1,42 @@
 export type PlayerColor = "w" | "b";
 export type GameResult = "1-0" | "0-1" | "1/2-1/2" | "*";
 
+export interface OpeningMoveStat {
+  san: string;
+  pct: number;
+  count: number;
+}
+
+export interface BehavioralDna {
+  whiteGamesCount: number;
+  blackGamesCount: number;
+  /**
+   * Per-color Opening Setup DNA (plies 1..20):
+   * Maps piece-destination signature (e.g. "Bf4", "Nd2", "Pc3", "Pg6", "Bg7", "O-O")
+   * to the fraction of games (0..1) where the player played it in the opening.
+   */
+  openingSetup: {
+    w: Record<string, number>;
+    b: Record<string, number>;
+  };
+  whiteFirstMoves: OpeningMoveStat[];
+  blackVsE4: OpeningMoveStat[];
+  blackVsD4: OpeningMoveStat[];
+  /** Castling tendencies (0-100) */
+  kingsideCastlePct: number;
+  queensideCastlePct: number;
+  /** Fianchetto tendency across games (0-100) */
+  fianchettoPct: number;
+  /** Early queen trade tendency by ply 30 (0-100) */
+  queenTradePct: number;
+  /** Wing pawn push tendency (a/b/g/h pawns in first 30 plies, 0-100) */
+  wingPawnPushPct: number;
+  /** Honest Leave-One-Out opening repertoire match rate (0-100) */
+  openingFidelityPct: number;
+  /** Overall behavioral confidence combining volume, color coverage, and LOO match (0-100) */
+  styleFidelityPct: number;
+}
+
 export interface StyleVector {
   /** 0-100: Preference for checks, captures, forward pawn pushes, king attacks */
   aggression: number;
@@ -20,6 +56,8 @@ export interface StyleVector {
   inaccuracyRate: number;
   /** Preferred phase strength: "opening" | "middlegame" | "endgame" */
   bestPhase: "opening" | "middlegame" | "endgame";
+  /** Rich Clone Engine v2 behavioral fingerprint (optional for backwards compatibility) */
+  behavioralDna?: BehavioralDna;
 }
 
 /**

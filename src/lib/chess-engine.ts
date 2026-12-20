@@ -193,6 +193,39 @@ export function evaluateBoardWhiteCp(chess: Chess): number {
   return Math.max(-9999, Math.min(9999, Math.round(score)));
 }
 
+const CENTRAL_SQUARES = new Set([
+  "d4",
+  "e4",
+  "d5",
+  "e5",
+  "c4",
+  "f4",
+  "c5",
+  "f5",
+]);
+const DEV_SQUARES = new Set([
+  "c3",
+  "d3",
+  "e3",
+  "f3",
+  "c4",
+  "d4",
+  "e4",
+  "f4",
+  "c5",
+  "d5",
+  "e5",
+  "f5",
+  "c6",
+  "d6",
+  "e6",
+  "f6",
+  "b2",
+  "g2",
+  "b7",
+  "g7",
+]);
+
 function scoreMoveOrder(move: Move): number {
   let score = 0;
   if (move.captured) {
@@ -205,6 +238,22 @@ function scoreMoveOrder(move: Move): number {
   }
   if (move.san.includes("+")) {
     score += 250;
+  }
+  if (move.san === "O-O" || move.san === "O-O-O") {
+    score += 180;
+  } else if (move.piece === "p" && CENTRAL_SQUARES.has(move.to)) {
+    score += 95;
+  } else if (
+    (move.piece === "n" || move.piece === "b") &&
+    DEV_SQUARES.has(move.to)
+  ) {
+    score += 80;
+  } else if (move.piece === "p" && (move.to[0] === "c" || move.to[0] === "d" || move.to[0] === "e" || move.to[0] === "f")) {
+    score += 45;
+  } else if (move.piece === "q" && DEV_SQUARES.has(move.to)) {
+    score += 35;
+  } else if (move.piece === "p" && (move.to === "g3" || move.to === "b3" || move.to === "g6" || move.to === "b6")) {
+    score += 40;
   }
   return score;
 }
@@ -333,7 +382,30 @@ export interface CandidateMoveAnalysis {
   isTrade: boolean;
   isAggressivePush: boolean;
   isCastle: boolean;
+  castleSide: "kingside" | "queenside" | null;
+  isQueenTrade: boolean;
+  isFianchetto: boolean;
+  isWingPawnPush: boolean;
+  pieceDestKey: string;
   isQuiet: boolean;
+}
+
+export function buildPieceDestKey(move: Pick<Move, "san" | "piece" | "to">): string {
+  if (move.san === "O-O" || move.san === "O-O-O") return move.san;
+  return `${move.piece.toUpperCase()}${move.to}`;
+}
+
+export function isMoveFianchetto(move: Pick<Move, "piece" | "to">, color: PlayerColor): boolean {
+  if (color === "w") {
+    return (
+      (move.piece === "p" && (move.to === "g3" || move.to === "b3")) ||
+      (move.piece === "b" && (move.to === "g2" || move.to === "b2"))
+    );
+  }
+  return (
+    (move.piece === "p" && (move.to === "g6" || move.to === "b6")) ||
+    (move.piece === "b" && (move.to === "g7" || move.to === "b7"))
+  );
 }
 
 export function isMoveAggressivePush(move: Move, activeColor: PlayerColor): boolean {
@@ -396,19 +468,25 @@ export function analyzeMultiPV(
 
   if (legalMoves.length === 0) return [];
 
+  const targetDepth = Math.max(0, searchDepth - 1);
+  // For deep search (>=2), evaluate the top 20 chess-ordered moves uniformly at the SAME depth
+  // so no board-order asymmetry (a3/b3 vs Nf3/e4) can distort candidate rankings.
+  const movesToSearch =
+    targetDepth > 0 && legalMoves.length > 20
+      ? legalMoves.slice(0, 20)
+      : legalMoves;
+
   const evaluated: CandidateMoveAnalysis[] = [];
 
-  for (let i = 0; i < legalMoves.length; i++) {
-    const move = legalMoves[i];
+  for (let i = 0; i < movesToSearch.length; i++) {
+    const move = movesToSearch[i];
     chess.move(move);
     const isCheck = chess.inCheck();
     const isTrade = isMoveEqualTrade(chess, move);
 
-    // Run full lookahead on top 10 ordered moves, fast tactical resolution on remaining moves
-    const effectiveDepth = i < 10 ? Math.max(0, searchDepth - 1) : 0;
     const evalWhiteCp = alphaBeta(
       chess,
-      effectiveDepth,
+      targetDepth,
       -10000,
       10000,
       chess.turn() === "w"
@@ -418,7 +496,22 @@ export function analyzeMultiPV(
     const evalActiveCp = activeColor === "w" ? evalWhiteCp : -evalWhiteCp;
     const isCapture = Boolean(move.captured);
     const isAggressivePush = isMoveAggressivePush(move, activeColor);
-    const isCastle = move.san === "O-O" || move.san === "O-O-O";
+    const castleSide =
+      move.san === "O-O"
+        ? "kingside"
+        : move.san === "O-O-O"
+          ? "queenside"
+          : null;
+    const isCastle = castleSide !== null;
+    const isQueenTrade = move.piece === "q" && move.captured === "q";
+    const isFianchetto = isMoveFianchetto(move, activeColor);
+    const isWingPawnPush =
+      move.piece === "p" &&
+      (move.to[0] === "a" ||
+        move.to[0] === "b" ||
+        move.to[0] === "g" ||
+        move.to[0] === "h");
+    const pieceDestKey = buildPieceDestKey(move);
 
     evaluated.push({
       san: move.san,
@@ -434,6 +527,11 @@ export function analyzeMultiPV(
       isTrade,
       isAggressivePush,
       isCastle,
+      castleSide,
+      isQueenTrade,
+      isFianchetto,
+      isWingPawnPush,
+      pieceDestKey,
       isQuiet: !isCapture && !isCheck && !isAggressivePush,
     });
   }

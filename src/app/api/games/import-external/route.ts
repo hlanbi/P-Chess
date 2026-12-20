@@ -4,15 +4,25 @@ import { prisma } from "@/lib/db";
 import { getCurrentSessionUser } from "@/lib/session";
 import { checkRateLimit, createSafeSlug } from "@/lib/rate-limit";
 import { externalImportSchema } from "@/lib/validations";
-import { parseAndAnalyzePgn, splitMultiPgn } from "@/lib/pgn-importer";
+import {
+  parseAndAnalyzePgn,
+  parsePgnFast,
+  splitMultiPgn,
+} from "@/lib/pgn-importer";
 import { computeGameSummaryStats } from "@/lib/chess-engine";
 import { detectOpening } from "@/lib/openings";
 import { buildBotProfileFromGames, GameInputForClone } from "@/lib/clone-engine";
 import type { PlayerColor } from "@/types/chess";
 
-const USER_AGENT = "P-Chess/1.0 (StyleCloningEngine; +http://localhost:3000)";
+const USER_AGENT = "P-Chess/2.0 (StyleCloningEngine; +https://pchess-six.vercel.app)";
 const CHESSCOM_ARCHIVE_REGEX =
   /^https:\/\/api\.chess\.com\/pub\/player\/[a-z0-9_-]+\/games\/\d{4}\/\d{2}$/i;
+/**
+ * Number of most recent games receiving full per-move Multi-PV telemetry (ACPL, Blunder Trainer).
+ * Remaining games (up to 80 total) use ultra-fast structural + [%clk] parsing (<2ms/game)
+ * to build a deep, faithful OpeningTrie and OpeningSetupDNA without timing out serverless requests.
+ */
+const DEEP_TELEMETRY_GAME_LIMIT = 10;
 
 async function fetchLichessPgns(
   username: string,
@@ -36,7 +46,7 @@ async function fetchLichessPgns(
       Accept: "application/x-chess-pgn",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(20_000),
   });
 
   if (res.status === 404) {
@@ -79,7 +89,7 @@ async function fetchChessComPgns(
       Accept: "application/json",
       "User-Agent": USER_AGENT,
     },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(12_000),
   });
 
   if (archRes.status === 404) {
@@ -104,8 +114,8 @@ async function fetchChessComPgns(
     };
   }
 
-  // Inspect up to the 2 most recent monthly archives
-  const recentArchives = archives.slice(-2).reverse();
+  // Inspect up to the 6 most recent monthly archives so up to 80 games can be collected easily
+  const recentArchives = archives.slice(-6).reverse();
   const collectedPgns: string[] = [];
 
   for (const archiveUrl of recentArchives) {
@@ -118,7 +128,7 @@ async function fetchChessComPgns(
         Accept: "application/json",
         "User-Agent": USER_AGENT,
       },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(12_000),
     });
 
     if (!monthRes.ok) continue;
@@ -162,8 +172,7 @@ export async function POST(req: NextRequest) {
     if (!rl.allowed) {
       return NextResponse.json(
         {
-          error:
-            "Too many automatic imports. Please wait a few seconds.",
+          error: "Too many automatic imports. Please wait a few seconds.",
         },
         { status: 429 }
       );
@@ -175,15 +184,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            parsed.error.issues[0]?.message ||
-            "Invalid import parameters",
+            parsed.error.issues[0]?.message || "Invalid import parameters",
         },
         { status: 400 }
       );
     }
 
-    const { platform, username, maxGames, perfType, autoSyncClone } =
-      parsed.data;
+    const {
+      platform,
+      username,
+      maxGames,
+      perfType,
+      autoSyncClone,
+      replaceExisting,
+    } = parsed.data;
 
     const fetchResult =
       platform === "lichess"
@@ -205,12 +219,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Deduplicate against already stored games for this user
-    const existingGames = await prisma.game.findMany({
-      where: { userId: user.id },
-      select: { pgn: true },
-      take: 200,
-    });
+    // Optional clean slate: remove previous games (e.g. AI Arena tests or style packs)
+    // so the generated Clone is 100% pure on this Lichess/Chess.com account.
+    if (replaceExisting) {
+      await prisma.game.deleteMany({ where: { userId: user.id } });
+    }
+
+    const existingGames = replaceExisting
+      ? []
+      : await prisma.game.findMany({
+          where: { userId: user.id },
+          select: { pgn: true },
+          take: 250,
+        });
     const existingPgns = new Set(existingGames.map((g) => g.pgn.trim()));
 
     const sourceTag =
@@ -218,9 +239,26 @@ export async function POST(req: NextRequest) {
 
     let importedCount = 0;
     let skippedDuplicates = 0;
+    let deepAnalyzedCount = 0;
+
+    const rowsToInsert: Array<{
+      userId: string;
+      pgn: string;
+      playerColor: string;
+      result: string;
+      source: string;
+      aiLevel: null;
+      openingName: string;
+      movesCount: number;
+      moveMetrics: string;
+      summaryStats: string;
+    }> = [];
 
     for (const rawPgn of fetchResult.pgns) {
-      const analyzed = parseAndAnalyzePgn(rawPgn, "w", username);
+      const useDeepAnalysis = deepAnalyzedCount < DEEP_TELEMETRY_GAME_LIMIT;
+      const analyzed = useDeepAnalysis
+        ? parseAndAnalyzePgn(rawPgn, "w", username)
+        : parsePgnFast(rawPgn, "w", username);
       if (!analyzed) continue;
 
       const normalizedPgn = analyzed.pgn.trim();
@@ -240,29 +278,35 @@ export async function POST(req: NextRequest) {
       if (movesSan.length < 4) continue;
 
       const opening = detectOpening(movesSan);
-      const summaryStats = computeGameSummaryStats(
-        analyzed.moveMetrics,
-        analyzed.playerColor,
-        movesSan
-      );
+      const summaryStats = useDeepAnalysis
+        ? computeGameSummaryStats(
+            analyzed.moveMetrics,
+            analyzed.playerColor,
+            movesSan
+          )
+        : analyzed.summaryStats ??
+          computeGameSummaryStats([], analyzed.playerColor, movesSan);
 
-      await prisma.game.create({
-        data: {
-          userId: user.id,
-          pgn: analyzed.pgn,
-          playerColor: analyzed.playerColor,
-          result: analyzed.result,
-          source: sourceTag,
-          aiLevel: null,
-          openingName: opening.name,
-          movesCount: Math.ceil(movesSan.length / 2),
-          moveMetrics: JSON.stringify(analyzed.moveMetrics),
-          summaryStats: JSON.stringify(summaryStats),
-        },
+      rowsToInsert.push({
+        userId: user.id,
+        pgn: analyzed.pgn,
+        playerColor: analyzed.playerColor,
+        result: analyzed.result,
+        source: sourceTag,
+        aiLevel: null,
+        openingName: opening.name,
+        movesCount: Math.ceil(movesSan.length / 2),
+        moveMetrics: JSON.stringify(analyzed.moveMetrics),
+        summaryStats: JSON.stringify(summaryStats),
       });
 
       existingPgns.add(normalizedPgn);
       importedCount++;
+      if (useDeepAnalysis) deepAnalyzedCount++;
+    }
+
+    if (rowsToInsert.length > 0) {
+      await prisma.game.createMany({ data: rowsToInsert });
     }
 
     // Automatically synchronize the user's Clone Bot if requested and at least 1 game is stored
@@ -272,12 +316,15 @@ export async function POST(req: NextRequest) {
       archetype: string;
       estimatedElo: number;
       gamesAnalyzed: number;
+      whiteGamesCount: number;
+      blackGamesCount: number;
+      openingFidelityPct: number;
     } | null = null;
 
     const allUserGames = await prisma.game.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      take: 150,
     });
 
     if (autoSyncClone && allUserGames.length >= 1) {
@@ -338,6 +385,10 @@ export async function POST(req: NextRequest) {
         archetype: savedBot.archetype,
         estimatedElo: savedBot.estimatedElo,
         gamesAnalyzed: savedBot.gamesAnalyzed,
+        whiteGamesCount: built.styleVector.behavioralDna?.whiteGamesCount ?? 0,
+        blackGamesCount: built.styleVector.behavioralDna?.blackGamesCount ?? 0,
+        openingFidelityPct:
+          built.styleVector.behavioralDna?.openingFidelityPct ?? 50,
       };
     }
 
@@ -345,7 +396,9 @@ export async function POST(req: NextRequest) {
       platform,
       username,
       importedCount,
+      deepAnalyzedCount,
       skippedDuplicates,
+      replacedPrevious: replaceExisting,
       totalGames: allUserGames.length,
       cloneSynced,
       bot: botInfo,

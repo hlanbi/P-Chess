@@ -160,7 +160,7 @@ Every push to `main` runs the full [`.github/workflows/ci.yml`](.github/workflow
 
 - **Dependency Audit**: `npm audit --omit=dev --audit-level=high` (`0` vulnerabilities)
 - **Dual Schema Validation**: `npm run prisma:validate` (SQLite + PostgreSQL schemas)
-- **Unit & Security Suite**: `npm test` (12 tests across 8 suites: openings, Quiescence horizon-blunder detection, `%clk` parsing, `OpeningTrie` fidelity, blunder puzzles, rate-limiter OOM cap, `scrypt` + session fingerprint rotation, annotated PGN export)
+- **Unit & Security Suite**: `npm test` (15 tests across 9 suites: openings, Quiescence horizon-blunder detection, `%clk` parsing, `OpeningTrie` power-law weighting, `OpeningSetupDNA` move-order resilience, LOO fidelity backtest, blunder puzzles, rate-limiter OOM cap, `scrypt` + session fingerprint rotation, annotated PGN export)
 - **Static Checks**: `npm run typecheck` (`tsc --noEmit`) + `npm run lint` (ESLint 9 strict React rules)
 - **API Integration Suite**: `npm run test:integration` (live Next.js server + isolated DB testing `/api/health`, OWASP headers, auth lifecycle, server-authoritative PGN telemetry, private/public bot toggle, forged checkmate rejection, and per-bot OpenGraph PNG generation)
 - **Browser E2E Journey**: `npm run test:e2e` (Playwright Chromium full flow from `/` -> `/play` -> `/games` -> `/clone` -> `/clones` -> `/bot/[slug]` asserting 0 console errors, 0 uncaught page errors, and 0 `5xx` responses)

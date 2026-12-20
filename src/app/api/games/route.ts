@@ -21,7 +21,7 @@ export async function GET() {
     const rawGames = await prisma.game.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      take: 150,
     });
 
     const games = rawGames.map((g) => ({
@@ -166,6 +166,14 @@ export async function DELETE(req: NextRequest) {
     const user = await getCurrentSessionUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const clearAll = req.nextUrl.searchParams.get("all") === "true";
+    if (clearAll) {
+      const deleted = await prisma.game.deleteMany({
+        where: { userId: user.id },
+      });
+      return NextResponse.json({ deletedAll: true, count: deleted.count });
     }
 
     const gameId = req.nextUrl.searchParams.get("id");

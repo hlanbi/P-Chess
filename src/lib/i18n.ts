@@ -216,6 +216,11 @@ export function localizeCloneDecisionCommentary(
     return `Straight from ${ownerName}'s opening repertoire! (Played ${pct}% of the time here: ${decision.san})`;
   }
 
+  if (decision.source === "opening_setup") {
+    const pct = decision.setupFrequencyPct ?? 50;
+    return `Out of exact book, building ${ownerName}'s signature setup: ${decision.san} (played in ${pct}% of openings).`;
+  }
+
   if (decision.source === "human_imprecision") {
     return `Oops, played a bit too fast on instinct (${decision.san}) - faithful to ${ownerName}'s human error profile.`;
   }

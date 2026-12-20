@@ -100,9 +100,10 @@ export const externalImportSchema = z.object({
       /^[a-zA-Z0-9_-]+$/,
       "Username may only contain letters, numbers, hyphens, and underscores"
     ),
-  maxGames: z.number().int().min(1).max(15).default(6),
+  maxGames: z.number().int().min(1).max(80).default(40),
   perfType: z.enum(["all", "bullet", "blitz", "rapid", "classical"]).default("all"),
   autoSyncClone: z.boolean().default(true),
+  replaceExisting: z.boolean().default(true),
 });
 
 export const submitChallengeSchema = z.object({
@@ -145,6 +146,53 @@ export const importedCloneDnaSchema = z.object({
     blunderRate: z.number().min(0).max(1).default(0.05),
     inaccuracyRate: z.number().min(0).max(1).default(0.1),
     bestPhase: z.enum(["opening", "middlegame", "endgame"]).default("middlegame"),
+    behavioralDna: z
+      .object({
+        whiteGamesCount: z.number().int().min(0).max(10000),
+        blackGamesCount: z.number().int().min(0).max(10000),
+        openingSetup: z.object({
+          w: z.record(z.string().max(16), z.number().min(0).max(1)),
+          b: z.record(z.string().max(16), z.number().min(0).max(1)),
+        }),
+        whiteFirstMoves: z
+          .array(
+            z.object({
+              san: z.string().max(16),
+              pct: z.number().min(0).max(100),
+              count: z.number().int().min(0).max(10000),
+            })
+          )
+          .max(10)
+          .default([]),
+        blackVsE4: z
+          .array(
+            z.object({
+              san: z.string().max(16),
+              pct: z.number().min(0).max(100),
+              count: z.number().int().min(0).max(10000),
+            })
+          )
+          .max(10)
+          .default([]),
+        blackVsD4: z
+          .array(
+            z.object({
+              san: z.string().max(16),
+              pct: z.number().min(0).max(100),
+              count: z.number().int().min(0).max(10000),
+            })
+          )
+          .max(10)
+          .default([]),
+        kingsideCastlePct: z.number().min(0).max(100),
+        queensideCastlePct: z.number().min(0).max(100),
+        fianchettoPct: z.number().min(0).max(100),
+        queenTradePct: z.number().min(0).max(100),
+        wingPawnPushPct: z.number().min(0).max(100),
+        openingFidelityPct: z.number().min(0).max(100),
+        styleFidelityPct: z.number().min(0).max(100),
+      })
+      .optional(),
   }),
   personaConfig: z.object({
     archetypeId: z.string().max(64),

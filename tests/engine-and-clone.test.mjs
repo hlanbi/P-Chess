@@ -10,6 +10,7 @@ import {
 } from "../src/lib/chess-engine.ts";
 import {
   parseAndAnalyzePgn,
+  parsePgnFast,
   splitMultiPgn,
 } from "../src/lib/pgn-importer.ts";
 import {
@@ -386,5 +387,129 @@ describe("8. Annotated PGN Exporter & OpeningTrie Position Inspector", () => {
     assert.equal(summary.moves[0].frequencyPct, 75);
     assert.equal(summary.moves[1].san, "d4");
     assert.equal(summary.moves[1].frequencyPct, 25);
+  });
+});
+
+describe("9. Clone Engine v2 (OpeningSetupDNA, Power-Law Book, Uniform Multi-PV & LOO Backtest)", () => {
+  it("avoids board-order bias on opening quiet moves in uniform-depth analyzeMultiPV", () => {
+    const startFen = new Chess().fen();
+    const candidates = analyzeMultiPV(startFen, 2, 8);
+    assert.ok(candidates.length >= 5);
+    const topSan = candidates[0].san;
+    assert.ok(
+      !["a3", "a4", "b4", "h3", "h4", "Na3", "Nh3"].includes(topSan),
+      `Expected principled opening move, got biased rim move: ${topSan}`
+    );
+  });
+
+  it("reproduces a player's London System setup via OpeningSetupDNA even after an unseen opponent deviation", () => {
+    const londonGames = [
+      "1. d4 d5 2. Bf4 Nf6 3. e3 e6 4. Nf3 Bd6 5. Bg3 O-O 6. c3 c5 7. Nbd2 Nc6 8. Bd3 b6 9. O-O Bb7 1-0",
+      "1. d4 Nf6 2. Bf4 d5 3. e3 c5 4. c3 Nc6 5. Nd2 e6 6. Ngf3 Bd6 7. Bg3 O-O 8. Bd3 b6 9. O-O Bb7 1-0",
+      "1. d4 d5 2. Bf4 c5 3. e3 Nc6 4. c3 Nf6 5. Nd2 e6 6. Ngf3 Bd6 7. Bg3 O-O 8. Bd3 Qe7 9. O-O e5 1-0",
+      "1. d4 Nf6 2. Bf4 e6 3. e3 d5 4. Nf3 Bd6 5. Bg3 O-O 6. Bd3 c5 7. c3 Nc6 8. Nbd2 b6 9. O-O Bb7 1-0",
+      "1. d4 d5 2. Bf4 Bf5 3. e3 e6 4. c3 Nf6 5. Nf3 Bd6 6. Bg3 O-O 7. Bd3 c5 8. Nbd2 Nc6 9. O-O h6 1-0",
+      "1. d4 Nf6 2. Bf4 g6 3. e3 Bg7 4. Nf3 O-O 5. c3 d6 6. Nbd2 Nbd7 7. Bd3 Re8 8. O-O e5 1-0",
+    ];
+
+    const startMs = Date.now();
+    const gamesInput = londonGames.map((pgn) => {
+      const parsed = parsePgnFast(pgn, "w", undefined, 2800);
+      assert.ok(parsed && parsed.summaryStats);
+      return {
+        pgn: parsed.pgn,
+        playerColor: parsed.playerColor,
+        result: parsed.result,
+        openingName: parsed.summaryStats.openingName,
+        moveMetrics: [],
+        summaryStats: parsed.summaryStats,
+      };
+    });
+    const elapsedMs = Date.now() - startMs;
+    assert.ok(elapsedMs < 500, `parsePgnFast took too long: ${elapsedMs}ms`);
+
+    const profile = buildBotProfileFromGames(gamesInput, "LondonMaster");
+    const dna = profile.styleVector.behavioralDna;
+    assert.ok(dna, "Expected Clone Engine v2 behavioralDna");
+    assert.equal(dna.whiteGamesCount, 6);
+    assert.equal(dna.blackGamesCount, 0);
+    assert.equal(dna.kingsideCastlePct, 100);
+    assert.equal(dna.whiteFirstMoves[0].san, "d4");
+    assert.equal(dna.whiteFirstMoves[0].pct, 100);
+    assert.ok(dna.openingSetup.w.Bf4 >= 0.99);
+    assert.ok(
+      dna.openingFidelityPct >= 65,
+      `Expected high LOO opening fidelity on consistent London repertoire, got ${dna.openingFidelityPct}%`
+    );
+
+    // Unseen opponent response 1...Nc6 (never appeared in any of the 6 games!)
+    const deviated = new Chess();
+    deviated.move("d4");
+    deviated.move("Nc6");
+
+    const decision = selectCloneMove(
+      deviated.fen(),
+      profile.styleVector,
+      profile.openingBook,
+      profile.personaConfig,
+      3
+    );
+    assert.ok(decision);
+    assert.equal(decision.source, "opening_setup");
+    assert.ok(
+      ["Bf4", "Nf3", "e3", "c3"].includes(decision.san),
+      `Expected London setup move after unseen 1...Nc6, got ${decision.san}`
+    );
+  });
+
+  it("strongly favors main OpeningTrie lines over 1-off sidelines via power-law weighting", () => {
+    const startFen = new Chess().fen();
+    const trie = {
+      [normalizeFen(startFen)]: { e4: 10, b3: 1 },
+    };
+    const dummyStyle = {
+      aggression: 60,
+      solidity: 60,
+      precision: 75,
+      complexity: 60,
+      speed: 70,
+      acpl: 30,
+      blunderRate: 0.04,
+      inaccuracyRate: 0.1,
+      bestPhase: "opening",
+    };
+    const dummyPersona = {
+      archetypeId: "tactical_sniper",
+      archetypeTitle: "Le Sniper Tactique",
+      archetypeSubtitle: "Test",
+      badgeColor: "emerald",
+      bio: "Test",
+      traits: [],
+      favoriteOpenings: [],
+      quotes: {
+        greeting: ["Hi"],
+        inBook: ["In book"],
+        aggressiveMove: ["Attack"],
+        solidMove: ["Solid"],
+        capture: ["Capture"],
+        check: ["Check"],
+        blunderPlayed: ["Oops"],
+        opponentBlunder: ["Punish"],
+        victory: ["GG"],
+        defeat: ["WP"],
+      },
+    };
+
+    let e4Count = 0;
+    const trials = 60;
+    for (let i = 0; i < trials; i++) {
+      const d = selectCloneMove(startFen, dummyStyle, trie, dummyPersona, 1);
+      if (d?.san === "e4") e4Count++;
+    }
+    // With cnt^2 weighting (100 vs 1), e4 should win ~99% of trials (strictly > 90%)
+    assert.ok(
+      e4Count >= 54,
+      `Expected main line e4 to dominate (>90%), got ${e4Count}/${trials}`
+    );
   });
 });

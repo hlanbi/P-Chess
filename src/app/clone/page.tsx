@@ -613,6 +613,116 @@ export default function CloneLabPage() {
                   </span>
                 ))}
               </div>
+
+              {/* Clone Engine v2: Measured Behavioral DNA & Repertoire Coverage */}
+              {bot.styleVector.behavioralDna && (
+                <div className="mt-5 rounded-lg border border-slate-800 bg-arena-950 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                      {tx(
+                        "Clone Engine v2 • Repertoire & Habits",
+                        "Clone Engine v2 • Répertoire & Habitudes"
+                      )}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-300">
+                      {tx("LOO Opening Match:", "Fidélité Ouverture (LOO) :")}{" "}
+                      <strong className="text-emerald-400">
+                        {bot.styleVector.behavioralDna.openingFidelityPct}%
+                      </strong>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono text-[11px]">
+                    <div className="rounded border border-slate-800 bg-arena-900 p-2">
+                      <div className="text-white font-bold">
+                        {bot.styleVector.behavioralDna.whiteGamesCount}W /{" "}
+                        {bot.styleVector.behavioralDna.blackGamesCount}B
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {tx("Color split", "Blancs / Noirs")}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-arena-900 p-2">
+                      <div className="text-emerald-300 font-bold">
+                        {bot.styleVector.behavioralDna.kingsideCastlePct}% /{" "}
+                        {bot.styleVector.behavioralDna.queensideCastlePct}%
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        O-O / O-O-O
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-arena-900 p-2">
+                      <div className="text-sky-300 font-bold">
+                        {bot.styleVector.behavioralDna.fianchettoPct}%
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Fianchetto
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-arena-900 p-2">
+                      <div className="text-amber-300 font-bold">
+                        {bot.styleVector.behavioralDna.queenTradePct}%
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {tx("Early Q-Trade", "Échange Dames")}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Signature Opening Moves by Color */}
+                  <div className="grid sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
+                    <div className="rounded border border-slate-800/80 bg-arena-900/60 px-2.5 py-2">
+                      <div className="text-[10px] text-slate-400 mb-1">
+                        {tx("White 1st move", "1er coup Blancs")}
+                      </div>
+                      <div className="text-slate-200 font-semibold">
+                        {bot.styleVector.behavioralDna.whiteFirstMoves.length > 0
+                          ? bot.styleVector.behavioralDna.whiteFirstMoves
+                              .slice(0, 2)
+                              .map((m) => `1.${m.san} (${m.pct}%)`)
+                              .join(" · ")
+                          : "N/A"}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800/80 bg-arena-900/60 px-2.5 py-2">
+                      <div className="text-[10px] text-slate-400 mb-1">
+                        {tx("Black vs 1.e4", "Noirs vs 1.e4")}
+                      </div>
+                      <div className="text-slate-200 font-semibold">
+                        {bot.styleVector.behavioralDna.blackVsE4.length > 0
+                          ? bot.styleVector.behavioralDna.blackVsE4
+                              .slice(0, 2)
+                              .map((m) => `${m.san} (${m.pct}%)`)
+                              .join(" · ")
+                          : "N/A"}
+                      </div>
+                    </div>
+                    <div className="rounded border border-slate-800/80 bg-arena-900/60 px-2.5 py-2">
+                      <div className="text-[10px] text-slate-400 mb-1">
+                        {tx("Black vs 1.d4", "Noirs vs 1.d4")}
+                      </div>
+                      <div className="text-slate-200 font-semibold">
+                        {bot.styleVector.behavioralDna.blackVsD4.length > 0
+                          ? bot.styleVector.behavioralDna.blackVsD4
+                              .slice(0, 2)
+                              .map((m) => `${m.san} (${m.pct}%)`)
+                              .join(" · ")
+                          : "N/A"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(bot.styleVector.behavioralDna.whiteGamesCount < 5 ||
+                    bot.styleVector.behavioralDna.blackGamesCount < 5) && (
+                    <p className="text-[11px] text-amber-300/90">
+                      {tx(
+                        "Tip: Import 40–80 games from Lichess or Chess.com on Games & Import for deep opening coverage with both White and Black.",
+                        "Conseil : Importe 40 à 80 parties depuis Lichess ou Chess.com sur Parties & Import pour une couverture fidèle avec les Blancs et les Noirs."
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Interactive OpeningTrie Explorer & Favorite Openings */}
@@ -722,12 +832,17 @@ export default function CloneLabPage() {
                             `Opening memory (${cloneDecision.bookFrequencyPct}%)`,
                             `Mémoire d'ouverture (${cloneDecision.bookFrequencyPct}%)`
                           )
-                        : cloneDecision.source === "human_imprecision"
+                        : cloneDecision.source === "opening_setup"
                           ? tx(
-                              "Simulated human inaccuracy",
-                              "Imprécision humaine simulée"
+                              `Opening Setup DNA (${cloneDecision.setupFrequencyPct}%)`,
+                              `Schéma d'ouverture (${cloneDecision.setupFrequencyPct}%)`
                             )
-                          : "StyleVector Multi-PV"}
+                          : cloneDecision.source === "human_imprecision"
+                            ? tx(
+                                "Simulated human inaccuracy",
+                                "Imprécision humaine simulée"
+                              )
+                            : "StyleVector Multi-PV"}
                     </span>
                   )}
                 </div>

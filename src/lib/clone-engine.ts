@@ -1,9 +1,16 @@
 import { Chess } from "chess.js";
-import { analyzeMultiPV, type CandidateMoveAnalysis } from "./chess-engine";
+import {
+  analyzeMultiPV,
+  buildPieceDestKey,
+  isMoveFianchetto,
+  type CandidateMoveAnalysis,
+} from "./chess-engine";
 import { detectOpening, normalizeFen } from "./openings";
 import type {
+  BehavioralDna,
   GameSummaryStats,
   MoveTelemetry,
+  OpeningMoveStat,
   OpeningSummaryItem,
   OpeningTrie,
   PersonaConfig,
@@ -34,18 +41,116 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
+function toTopMoveStats(
+  counts: Map<string, number>,
+  total: number,
+  limit: number = 4
+): OpeningMoveStat[] {
+  if (total <= 0) return [];
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([san, count]) => ({
+      san,
+      count,
+      pct: Math.round((count / total) * 100),
+    }));
+}
+
+interface ParsedGameForBacktest {
+  color: PlayerColor;
+  openingSteps: Array<{ normFen: string; san: string; pieceDestKey: string }>;
+}
+
 /**
- * Aggregates a player's recorded games to construct their complete Clone Profile:
- * - OpeningTrie (exact move frequencies in the first 16 plies)
+ * Honest Leave-One-Out Cross-Validation (LOO-CV) of the player's opening repertoire.
+ * For each game g, temporarily removes g's counts from OpeningTrie and OpeningSetupDNA,
+ * then measures how often the remaining games predict g's real opening moves (plies 1..16).
+ */
+function computeLeaveOneOutOpeningFidelity(
+  parsedGames: ParsedGameForBacktest[],
+  openingBook: OpeningTrie,
+  setupRawCounts: { w: Record<string, number>; b: Record<string, number> },
+  colorTotals: { w: number; b: number }
+): number {
+  if (parsedGames.length < 2) return 35;
+
+  let totalChecks = 0;
+  let totalHits = 0;
+
+  // Cap at 40 games for fast O(N) backtest (<10ms)
+  const sample = parsedGames.slice(0, 40);
+
+  for (const game of sample) {
+    const otherColorGames = colorTotals[game.color] - 1;
+    if (otherColorGames <= 0) continue;
+
+    // Count how many times each (fen, san) and pieceDestKey occurred in THIS game
+    const gameFenCounts = new Map<string, number>();
+    const gameSetupKeys = new Set<string>();
+    for (const step of game.openingSteps) {
+      const k = `${step.normFen}||${step.san}`;
+      gameFenCounts.set(k, (gameFenCounts.get(k) ?? 0) + 1);
+      gameSetupKeys.add(step.pieceDestKey);
+    }
+
+    for (const step of game.openingSteps) {
+      totalChecks++;
+
+      // 1. Check Leave-One-Out exact OpeningTrie prediction (top-2 weighted moves)
+      const bookNode = openingBook[step.normFen];
+      if (bookNode) {
+        const otherEntries: Array<[string, number]> = [];
+        for (const [san, cnt] of Object.entries(bookNode)) {
+          const selfCnt = gameFenCounts.get(`${step.normFen}||${san}`) ?? 0;
+          const rem = cnt - selfCnt;
+          if (rem > 0) otherEntries.push([san, rem]);
+        }
+
+        if (otherEntries.length > 0) {
+          otherEntries.sort((a, b) => b[1] - a[1]);
+          const top1 = otherEntries[0][0];
+          const top2 = otherEntries[1]?.[0];
+          if (step.san === top1) {
+            totalHits += 1.0;
+            continue;
+          }
+          if (step.san === top2) {
+            totalHits += 0.65;
+            continue;
+          }
+        }
+      }
+
+      // 2. Fallback: Check Leave-One-Out OpeningSetupDNA match
+      const rawCnt = setupRawCounts[game.color][step.pieceDestKey] ?? 0;
+      const otherSetupCnt = rawCnt - (gameSetupKeys.has(step.pieceDestKey) ? 1 : 0);
+      const otherSetupFreq = otherSetupCnt / otherColorGames;
+      if (otherSetupFreq >= 0.4) {
+        totalHits += 0.7;
+      } else if (otherSetupFreq >= 0.22) {
+        totalHits += 0.35;
+      }
+    }
+  }
+
+  if (totalChecks === 0) return 35;
+  return clamp((totalHits / totalChecks) * 100, 15, 96);
+}
+
+/**
+ * Aggregates a player's recorded games to construct their complete Clone Engine v2 Profile:
+ * - OpeningTrie (exact move frequencies in the first 20 plies)
+ * - OpeningSetupDNA (per-color piece-square opening heatmap for move-order resilience)
+ * - BehavioralDna (castling side, queen trades, fianchettos, wing pawn pushes, LOO fidelity)
  * - 5-axis StyleVector + ACPL & blunder rates
- * - Archetype & PersonaEngine configuration with contextual trash-talk quotes
+ * - Archetype & PersonaEngine configuration
  */
 export function buildBotProfileFromGames(
   games: GameInputForClone[],
   displayName: string
 ): CloneBuildOutput {
   const gamesAnalyzed = games.length;
-  const confidence = clamp(gamesAnalyzed * 20, 15, 98);
 
   const openingBook: OpeningTrie = {};
   const openingMap = new Map<
@@ -59,6 +164,26 @@ export function buildBotProfileFromGames(
     }
   >();
 
+  // Clone Engine v2 Behavioral DNA accumulators
+  const colorTotals = { w: 0, b: 0 };
+  const setupRawCounts: { w: Record<string, number>; b: Record<string, number> } = {
+    w: {},
+    b: {},
+  };
+  const whiteFirstMap = new Map<string, number>();
+  const blackVsE4Map = new Map<string, number>();
+  const blackVsD4Map = new Map<string, number>();
+  let blackVsE4Total = 0;
+  let blackVsD4Total = 0;
+
+  let kingsideCastles = 0;
+  let queensideCastles = 0;
+  let fianchettoGames = 0;
+  let earlyQueenTradeGames = 0;
+  let wingPawnPushGames = 0;
+
+  const parsedForBacktest: ParsedGameForBacktest[] = [];
+
   let sumAggression = 0;
   let sumSolidity = 0;
   let sumComplexity = 0;
@@ -68,6 +193,10 @@ export function buildBotProfileFromGames(
   let totalBlunders = 0;
   let totalInaccuracies = 0;
 
+  // Fallback accuracy from summaryStats when games were fast-imported (moveMetrics = [])
+  let sumFallbackAcpl = 0;
+  let fallbackAcplCount = 0;
+
   const phaseLoss = {
     opening: { loss: 0, count: 0 },
     middlegame: { loss: 0, count: 0 },
@@ -75,13 +204,18 @@ export function buildBotProfileFromGames(
   };
 
   for (const game of games) {
-    const pColor = game.playerColor === "b" ? "b" : "w";
+    const pColor: PlayerColor = game.playerColor === "b" ? "b" : "w";
     sumAggression += game.summaryStats?.aggressionScore ?? 50;
     sumSolidity += game.summaryStats?.solidityScore ?? 50;
     sumComplexity += game.summaryStats?.complexityScore ?? 50;
     sumSpeed += game.summaryStats?.speedScore ?? 50;
 
-    // Replay game to populate OpeningTrie for the first 16 plies
+    if (typeof game.summaryStats?.acpl === "number" && game.summaryStats.acpl > 0) {
+      sumFallbackAcpl += game.summaryStats.acpl;
+      fallbackAcplCount++;
+    }
+
+    // Replay game to populate OpeningTrie (20 plies) + OpeningSetupDNA + BehavioralDNA
     const chess = new Chess();
     try {
       chess.loadPgn(game.pgn);
@@ -90,6 +224,10 @@ export function buildBotProfileFromGames(
     }
 
     const historyVerbose = chess.history({ verbose: true });
+    if (historyVerbose.length < 4) continue;
+
+    colorTotals[pColor] += 1;
+
     const movesSan = historyVerbose.map((m) => m.san);
     const detected = detectOpening(movesSan);
     const openingName = game.openingName || detected.name;
@@ -116,24 +254,94 @@ export function buildBotProfileFromGames(
     }
     openingMap.set(mapKey, existingOp);
 
-    // Populate OpeningTrie
-    const replay = new Chess();
-    const maxBookPly = Math.min(historyVerbose.length, 16);
-    for (let i = 0; i < maxBookPly; i++) {
-      const turnColor = replay.turn() as PlayerColor;
-      const moveSan = historyVerbose[i].san;
-      if (turnColor === pColor) {
-        const normFen = normalizeFen(replay.fen());
-        if (!openingBook[normFen]) {
-          openingBook[normFen] = {};
-        }
-        openingBook[normFen][moveSan] =
-          (openingBook[normFen][moveSan] ?? 0) + 1;
+    // Track first-move signatures
+    if (pColor === "w" && movesSan[0]) {
+      whiteFirstMap.set(movesSan[0], (whiteFirstMap.get(movesSan[0]) ?? 0) + 1);
+    } else if (pColor === "b" && movesSan[0] && movesSan[1]) {
+      if (movesSan[0] === "e4") {
+        blackVsE4Total++;
+        blackVsE4Map.set(movesSan[1], (blackVsE4Map.get(movesSan[1]) ?? 0) + 1);
+      } else if (movesSan[0] === "d4") {
+        blackVsD4Total++;
+        blackVsD4Map.set(movesSan[1], (blackVsD4Map.get(movesSan[1]) ?? 0) + 1);
       }
+    }
+
+    // Replay for OpeningTrie (plies 1..20), SetupDNA (plies 1..20), and game-level habits
+    const replay = new Chess();
+    const maxBookPly = Math.min(historyVerbose.length, 20);
+    const gameSetupKeys = new Set<string>();
+    const openingSteps: Array<{
+      normFen: string;
+      san: string;
+      pieceDestKey: string;
+    }> = [];
+
+    let gameCastledK = false;
+    let gameCastledQ = false;
+    let gameFianchetto = false;
+    let gameEarlyQueenTrade = false;
+    let gameWingPushCount = 0;
+
+    for (let i = 0; i < historyVerbose.length; i++) {
+      const move = historyVerbose[i];
+      const turnColor = replay.turn() as PlayerColor;
+      const moveSan = move.san;
+      const ply = i + 1;
+
+      if (turnColor === pColor) {
+        const pieceDestKey = buildPieceDestKey(move);
+
+        if (i < maxBookPly) {
+          const normFen = normalizeFen(replay.fen());
+          if (!openingBook[normFen]) {
+            openingBook[normFen] = {};
+          }
+          openingBook[normFen][moveSan] =
+            (openingBook[normFen][moveSan] ?? 0) + 1;
+
+          gameSetupKeys.add(pieceDestKey);
+          if (ply <= 16) {
+            openingSteps.push({ normFen, san: moveSan, pieceDestKey });
+          }
+        }
+
+        if (moveSan === "O-O") gameCastledK = true;
+        if (moveSan === "O-O-O") gameCastledQ = true;
+        if (ply <= 20 && isMoveFianchetto(move, pColor)) {
+          gameFianchetto = true;
+        }
+        if (
+          ply <= 30 &&
+          move.piece === "p" &&
+          (move.to[0] === "a" ||
+            move.to[0] === "b" ||
+            move.to[0] === "g" ||
+            move.to[0] === "h")
+        ) {
+          gameWingPushCount++;
+        }
+      }
+
+      if (ply <= 30 && move.piece === "q" && move.captured === "q") {
+        gameEarlyQueenTrade = true;
+      }
+
       replay.move(moveSan);
     }
 
-    // Aggregate move-level telemetry
+    for (const key of Array.from(gameSetupKeys)) {
+      setupRawCounts[pColor][key] = (setupRawCounts[pColor][key] ?? 0) + 1;
+    }
+    if (gameCastledK) kingsideCastles++;
+    if (gameCastledQ) queensideCastles++;
+    if (gameFianchetto) fianchettoGames++;
+    if (gameEarlyQueenTrade) earlyQueenTradeGames++;
+    if (gameWingPushCount >= 2) wingPawnPushGames++;
+
+    parsedForBacktest.push({ color: pColor, openingSteps });
+
+    // Aggregate deep move-level telemetry (present on deeply analyzed games)
     const playerTelemetry = (game.moveMetrics ?? []).filter(
       (m) => m.color === pColor
     );
@@ -161,8 +369,67 @@ export function buildBotProfileFromGames(
     }
   }
 
+  // Normalize OpeningSetupDNA frequencies per color (keep moves played in >= 12% of games, max 24 keys/color)
+  const buildNormalizedSetup = (color: PlayerColor): Record<string, number> => {
+    const denom = colorTotals[color];
+    if (denom <= 0) return {};
+    const entries = Object.entries(setupRawCounts[color])
+      .map(([k, cnt]) => [k, Number((cnt / denom).toFixed(3))] as const)
+      .filter(([, freq]) => freq >= 0.12)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 24);
+    return Object.fromEntries(entries);
+  };
+
+  const totalValidGames = Math.max(1, colorTotals.w + colorTotals.b);
+  const openingFidelityPct = computeLeaveOneOutOpeningFidelity(
+    parsedForBacktest,
+    openingBook,
+    setupRawCounts,
+    colorTotals
+  );
+
+  // Balance score rewards having substantial games with BOTH White and Black
+  const minColorGames = Math.min(colorTotals.w, colorTotals.b);
+  const volumeScore = Math.min(100, Math.round((totalValidGames / 30) * 100));
+  const colorBalanceScore = Math.min(100, Math.round((minColorGames / 10) * 100));
+  const styleFidelityPct = clamp(
+    openingFidelityPct * 0.55 + volumeScore * 0.25 + colorBalanceScore * 0.2,
+    20,
+    98
+  );
+
+  const behavioralDna: BehavioralDna = {
+    whiteGamesCount: colorTotals.w,
+    blackGamesCount: colorTotals.b,
+    openingSetup: {
+      w: buildNormalizedSetup("w"),
+      b: buildNormalizedSetup("b"),
+    },
+    whiteFirstMoves: toTopMoveStats(whiteFirstMap, colorTotals.w, 4),
+    blackVsE4: toTopMoveStats(blackVsE4Map, blackVsE4Total, 4),
+    blackVsD4: toTopMoveStats(blackVsD4Map, blackVsD4Total, 4),
+    kingsideCastlePct: clamp((kingsideCastles / totalValidGames) * 100, 0, 100),
+    queensideCastlePct: clamp((queensideCastles / totalValidGames) * 100, 0, 100),
+    fianchettoPct: clamp((fianchettoGames / totalValidGames) * 100, 0, 100),
+    queenTradePct: clamp((earlyQueenTradeGames / totalValidGames) * 100, 0, 100),
+    wingPawnPushPct: clamp((wingPawnPushGames / totalValidGames) * 100, 0, 100),
+    openingFidelityPct,
+    styleFidelityPct,
+  };
+
+  const confidence = clamp(
+    Math.min(60, totalValidGames * 3) + Math.round(openingFidelityPct * 0.4),
+    18,
+    98
+  );
+
   const acpl =
-    totalPlayerMoves > 0 ? Math.round(totalCpLoss / totalPlayerMoves) : 42;
+    totalPlayerMoves > 0
+      ? Math.round(totalCpLoss / totalPlayerMoves)
+      : fallbackAcplCount > 0
+        ? Math.round(sumFallbackAcpl / fallbackAcplCount)
+        : 42;
   const precision = clamp(100 * Math.exp(-acpl / 135), 20, 96);
   const aggression =
     gamesAnalyzed > 0 ? clamp(sumAggression / gamesAnalyzed, 15, 96) : 55;
@@ -180,7 +447,7 @@ export function buildBotProfileFromGames(
             3
           )
         )
-      : 0.08;
+      : 0.06;
   const inaccuracyRate =
     totalPlayerMoves > 0
       ? Number(
@@ -189,7 +456,7 @@ export function buildBotProfileFromGames(
             Math.max(0.05, totalInaccuracies / totalPlayerMoves)
           ).toFixed(3)
         )
-      : 0.15;
+      : 0.13;
 
   // Determine strongest phase
   const phaseAcpls: Array<{
@@ -231,6 +498,7 @@ export function buildBotProfileFromGames(
     blunderRate,
     inaccuracyRate,
     bestPhase,
+    behavioralDna,
   };
 
   // Estimate ELO from precision, ACPL and blunderRate
@@ -238,14 +506,14 @@ export function buildBotProfileFromGames(
     850 +
     precision * 13.5 -
     blunderRate * 950 +
-    Math.min(120, gamesAnalyzed * 12);
+    Math.min(120, gamesAnalyzed * 4);
   const estimatedElo = clamp(rawElo / 10, 80, 235) * 10;
 
   const favoriteOpenings: OpeningSummaryItem[] = Array.from(
     openingMap.values()
   )
     .sort((a, b) => b.count - a.count)
-    .slice(0, 4)
+    .slice(0, 6)
     .map((op) => ({
       name: op.name,
       color: op.color,
@@ -392,8 +660,9 @@ function buildPersonaConfig(
 export interface CloneMoveDecision {
   san: string;
   uci: string;
-  source: "opening_book" | "style_engine" | "human_imprecision";
+  source: "opening_book" | "opening_setup" | "style_engine" | "human_imprecision";
   bookFrequencyPct?: number;
+  setupFrequencyPct?: number;
   candidateInfo?: CandidateMoveAnalysis;
   commentary: string;
 }
@@ -403,12 +672,12 @@ function pickRandom<T>(arr: T[]): T {
 }
 
 /**
- * Core Move Selector for the Clone Bot during a live game against the user or a challenger friend.
- * Combines:
- * 1) Probabilistic OpeningTrie lookup (exact reproduction of the user's opening repertoire)
- * 2) Multi-PV candidate scoring weighted by the user's StyleVector (Aggression, Solidity, Complexity, Precision)
- * 3) Calibrated human-like imprecision injection matching the user's historical blunder/inaccuracy rate
- * 4) Dynamic PersonaEngine commentary bubble
+ * Core Move Selector for Clone Engine v2 during a live game.
+ * 4-tier behavioral decision pipeline:
+ * 1) Power-law weighted OpeningTrie lookup (plies 1..20) favoring the player's main lines
+ * 2) OpeningSetupDNA fallback (plies 1..20) preserving the player's signature system/piece squares even after opponent move-order deviations
+ * 3) Calibrated human-like imprecision injection (ply > 10) matching real historical blunder rate
+ * 4) Tight Multi-PV candidate scoring weighted by StyleVector + BehavioralDna (castling side, queen trades, fianchetto, wing pushes)
  */
 export function selectCloneMove(
   fen: string,
@@ -417,31 +686,42 @@ export function selectCloneMove(
   persona: PersonaConfig,
   ply: number
 ): CloneMoveDecision | null {
-  // 1. Check OpeningTrie during the first 18 plies
-  if (ply <= 18) {
+  const probeChess = new Chess(fen);
+  const activeColor = probeChess.turn() as PlayerColor;
+  const dna = style.behavioralDna;
+
+  // 1. Power-law weighted OpeningTrie lookup during the first 20 plies
+  if (ply <= 20) {
     const normFen = normalizeFen(fen);
     const bookMoves = openingBook[normFen];
     if (bookMoves && Object.keys(bookMoves).length > 0) {
-      const entries = Object.entries(bookMoves);
+      const entries = Object.entries(bookMoves).sort((a, b) => b[1] - a[1]);
       const totalCount = entries.reduce((acc, [, cnt]) => acc + cnt, 0);
-      let r = Math.random() * totalCount;
-      let chosenSan = entries[0][0];
-      let chosenCount = entries[0][1];
 
-      for (const [san, cnt] of entries) {
-        r -= cnt;
+      // Power-law exponent (1.85) ensures main repertoire lines dominate 1-off accidental sidelines
+      // while preserving authentic variety when the player genuinely splits two openings.
+      const exponent = ply <= 6 ? 2.0 : 1.75;
+      const weighted = entries.map(([san, cnt]) => ({
+        san,
+        cnt,
+        weight: Math.pow(cnt, exponent),
+      }));
+      const totalWeight = weighted.reduce((acc, w) => acc + w.weight, 0);
+
+      let r = Math.random() * totalWeight;
+      let chosen = weighted[0];
+      for (const item of weighted) {
+        r -= item.weight;
         if (r <= 0) {
-          chosenSan = san;
-          chosenCount = cnt;
+          chosen = item;
           break;
         }
       }
 
-      const chess = new Chess(fen);
       try {
-        const moveObj = chess.move(chosenSan);
+        const moveObj = probeChess.move(chosen.san);
         if (moveObj) {
-          const freqPct = Math.round((chosenCount / totalCount) * 100);
+          const freqPct = Math.round((chosen.cnt / totalCount) * 100);
           return {
             san: moveObj.san,
             uci: `${moveObj.from}${moveObj.to}${moveObj.promotion ?? ""}`,
@@ -451,29 +731,55 @@ export function selectCloneMove(
           };
         }
       } catch {
-        // Fallback to engine if book move wasn't applicable
+        // Fallback to setup / engine if book move wasn't legal
       }
     }
   }
 
-  // 2. Multi-PV evaluation
-  const candidates = analyzeMultiPV(fen, 2, 8);
+  // 2. Uniform-depth Multi-PV evaluation (12 candidates)
+  const candidates = analyzeMultiPV(fen, 2, 12);
   if (candidates.length === 0) return null;
 
-  // 3. Determine whether a characteristic human inaccuracy/blunder occurs on this move
+  // 3. OpeningSetupDNA fallback (plies 1..20): if the opponent deviated from exact FEN,
+  // strongly prefer safe moves that match the player's signature opening piece-square heatmap!
+  const setupMap = dna?.openingSetup?.[activeColor];
+  if (ply <= 20 && setupMap && Object.keys(setupMap).length > 0) {
+    const safeSetupMatches = candidates
+      .filter((c) => c.cpLoss <= 95 && (setupMap[c.pieceDestKey] ?? 0) >= 0.25)
+      .map((c) => {
+        const freq = setupMap[c.pieceDestKey] ?? 0;
+        // Blend tactical soundness with player's setup frequency
+        const score = freq * 140 - c.cpLoss * 0.9;
+        return { candidate: c, freq, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    if (safeSetupMatches.length > 0 && safeSetupMatches[0].score > 10) {
+      const topSetup = safeSetupMatches[0];
+      const setupPct = Math.round(topSetup.freq * 100);
+      return {
+        san: topSetup.candidate.san,
+        uci: topSetup.candidate.uci,
+        source: "opening_setup",
+        setupFrequencyPct: setupPct,
+        candidateInfo: topSetup.candidate,
+        commentary: `Hors théorie exacte, je construis mon schéma naturel : ${topSetup.candidate.san} (joué dans ${setupPct}% de mes ouvertures).`,
+      };
+    }
+  }
+
+  // 4. Calibrated human-like inaccuracy (only after move 5 / ply 10 so opening stays faithful)
   const roll = Math.random();
   const triggersHumanSlip =
     candidates.length > 2 &&
-    ply > 8 &&
-    roll < style.blunderRate * 0.65 + style.inaccuracyRate * 0.35;
+    ply > 10 &&
+    roll < style.blunderRate * 0.45 + style.inaccuracyRate * 0.22;
 
   if (triggersHumanSlip) {
-    // Pick a plausible human-like second/third choice (cpLoss between 35 and 220) matching style
     const slipPool = candidates.filter(
-      (c, idx) => idx >= 1 && c.cpLoss >= 30 && c.cpLoss <= 240
+      (c, idx) => idx >= 1 && c.cpLoss >= 35 && c.cpLoss <= 210
     );
     if (slipPool.length > 0) {
-      // Aggressive players blunder by pushing/attacking; solid players by playing too passively
       slipPool.sort((a, b) => {
         const aStyleMatch =
           style.aggression >= 60
@@ -496,19 +802,44 @@ export function selectCloneMove(
     }
   }
 
-  // 4. Score candidates using the player's StyleVector
-  // Temperature derived from precision (High precision -> small T -> prefers low cpLoss)
-  const temperature = Math.max(18, 125 - style.precision * 1.05);
-  const aggBias = (style.aggression - 50) * 0.85;
-  const compBias = (style.complexity - 50) * 0.75;
-  const solBias = (style.solidity - 50) * 0.65;
+  // 5. Tight, style-steered Multi-PV scoring using StyleVector + BehavioralDna
+  const temperature = Math.max(10, 58 - style.precision * 0.48);
+  const aggBias = (style.aggression - 50) * 0.55;
+  const compBias = (style.complexity - 50) * 0.5;
+  const solBias = (style.solidity - 50) * 0.45;
 
-  const weights = candidates.map((c) => {
+  // Only allow non-blunder candidates in the style pool (unless all candidates are forced)
+  const viable = candidates.filter((c) => c.cpLoss <= 110);
+  const pool = viable.length > 0 ? viable : candidates.slice(0, 3);
+
+  const weights = pool.map((c) => {
     let styleBonusCp = 0;
+
     if (c.isAggressivePush || c.isCheck) styleBonusCp += aggBias;
-    if (c.isCapture && !c.isTrade) styleBonusCp += aggBias * 0.5;
-    if (c.isTrade) styleBonusCp -= compBias; // High complexity avoids equal trades
-    if (c.isCastle || c.isQuiet) styleBonusCp += solBias * 0.5;
+    if (c.isCapture && !c.isTrade) styleBonusCp += aggBias * 0.45;
+    if (c.isTrade) styleBonusCp -= compBias;
+    if (c.isCastle || c.isQuiet) styleBonusCp += solBias * 0.45;
+
+    // Rich BehavioralDna tie-breakers
+    if (dna) {
+      if (c.castleSide === "kingside") {
+        styleBonusCp += (dna.kingsideCastlePct - 45) * 0.65;
+      } else if (c.castleSide === "queenside") {
+        styleBonusCp += (dna.queensideCastlePct - 15) * 1.1;
+      }
+      if (c.isQueenTrade) {
+        styleBonusCp += (dna.queenTradePct - 40) * 0.85;
+      }
+      if (c.isFianchetto && ply <= 20) {
+        styleBonusCp += (dna.fianchettoPct - 25) * 0.7;
+      }
+      if (c.isWingPawnPush && ply <= 30) {
+        styleBonusCp += (dna.wingPawnPushPct - 35) * 0.45;
+      }
+      if (ply <= 24 && setupMap && setupMap[c.pieceDestKey]) {
+        styleBonusCp += setupMap[c.pieceDestKey] * 45;
+      }
+    }
 
     const effectiveScore = -c.cpLoss + styleBonusCp;
     return Math.exp(effectiveScore / temperature);
@@ -516,11 +847,11 @@ export function selectCloneMove(
 
   const sumWeights = weights.reduce((a, b) => a + b, 0);
   let draw = Math.random() * sumWeights;
-  let chosen = candidates[0];
-  for (let i = 0; i < candidates.length; i++) {
+  let chosen = pool[0];
+  for (let i = 0; i < pool.length; i++) {
     draw -= weights[i];
     if (draw <= 0) {
-      chosen = candidates[i];
+      chosen = pool[i];
       break;
     }
   }

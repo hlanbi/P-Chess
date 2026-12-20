@@ -978,6 +978,11 @@ export default function PublicBotChallengePage() {
                             `${bot.ownerDisplayName}'s Repertoire (${cloneDecision.bookFrequencyPct}%)`,
                             `Répertoire de ${bot.ownerDisplayName} (${cloneDecision.bookFrequencyPct}%)`
                           )
+                        : cloneDecision.source === "opening_setup"
+                        ? tx(
+                            `${bot.ownerDisplayName}'s Setup DNA (${cloneDecision.setupFrequencyPct}%)`,
+                            `Schéma de ${bot.ownerDisplayName} (${cloneDecision.setupFrequencyPct}%)`
+                          )
                         : cloneDecision.source === "human_imprecision"
                         ? tx(
                             "Faithful human inaccuracy",
