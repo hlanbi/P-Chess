@@ -42,7 +42,7 @@ export async function GET() {
   } catch (error) {
     console.error("[GET /api/games] Error:", error);
     return NextResponse.json(
-      { error: "Erreur lors de la récupération des parties" },
+      { error: "Failed to fetch games." },
       { status: 500 }
     );
   }
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentSessionUser();
     if (!user) {
       return NextResponse.json(
-        { error: "Session invalide. Rechargez la page." },
+        { error: "Invalid session. Please reload the page." },
         { status: 401 }
       );
     }
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     const rl = checkRateLimit(`games_post:${user.id}`, 30, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Trop de parties soumises simultanément." },
+        { error: "Too many games submitted at once. Please wait a moment." },
         { status: 429 }
       );
     }
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     const parsed = createGameSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Données de partie invalides" },
+        { error: parsed.error.issues[0]?.message || "Invalid game data" },
         { status: 400 }
       );
     }
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
       verifier.loadPgn(pgn);
     } catch {
       return NextResponse.json(
-        { error: "Le format PGN soumis est invalide ou contient des coups illégaux." },
+        { error: "Submitted PGN is invalid or contains illegal moves." },
         { status: 400 }
       );
     }
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     const historyVerbose = verifier.history({ verbose: true });
     if (historyVerbose.length < 4) {
       return NextResponse.json(
-        { error: "La partie doit contenir au moins 2 coups complets (4 demi-coups) pour être analysée." },
+        { error: "Game must contain at least 2 full moves (4 plies) to be analyzed." },
         { status: 400 }
       );
     }
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("[POST /api/games] Error:", error);
     return NextResponse.json(
-      { error: "Impossible d'enregistrer la partie" },
+      { error: "Unable to save game." },
       { status: 500 }
     );
   }
@@ -165,12 +165,12 @@ export async function DELETE(req: NextRequest) {
   try {
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const gameId = req.nextUrl.searchParams.get("id");
     if (!gameId) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 });
+      return NextResponse.json({ error: "Missing game ID" }, { status: 400 });
     }
 
     const existing = await prisma.game.findUnique({
@@ -179,7 +179,7 @@ export async function DELETE(req: NextRequest) {
     });
 
     if (!existing || existing.userId !== user.id) {
-      return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
+      return NextResponse.json({ error: "Game not found" }, { status: 404 });
     }
 
     await prisma.game.delete({ where: { id: gameId } });
@@ -187,7 +187,7 @@ export async function DELETE(req: NextRequest) {
   } catch (error) {
     console.error("[DELETE /api/games] Error:", error);
     return NextResponse.json(
-      { error: "Erreur lors de la suppression" },
+      { error: "Failed to delete game." },
       { status: 500 }
     );
   }

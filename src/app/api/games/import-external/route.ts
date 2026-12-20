@@ -42,13 +42,13 @@ async function fetchLichessPgns(
   if (res.status === 404) {
     return {
       pgns: [],
-      error: `Le profil Lichess « ${username} » est introuvable.`,
+      error: `Lichess profile "${username}" was not found.`,
     };
   }
   if (!res.ok) {
     return {
       pgns: [],
-      error: `L'API Lichess a répondu avec le statut ${res.status}.`,
+      error: `Lichess API responded with status ${res.status}.`,
     };
   }
 
@@ -85,13 +85,13 @@ async function fetchChessComPgns(
   if (archRes.status === 404) {
     return {
       pgns: [],
-      error: `Le profil Chess.com « ${username} » est introuvable.`,
+      error: `Chess.com profile "${username}" was not found.`,
     };
   }
   if (!archRes.ok) {
     return {
       pgns: [],
-      error: `L'API Chess.com a répondu avec le statut ${archRes.status}.`,
+      error: `Chess.com API responded with status ${archRes.status}.`,
     };
   }
 
@@ -100,7 +100,7 @@ async function fetchChessComPgns(
   if (archives.length === 0) {
     return {
       pgns: [],
-      error: `Aucune archive de parties publiques trouvée sur Chess.com pour « ${username} ».`,
+      error: `No public game archives found on Chess.com for "${username}".`,
     };
   }
 
@@ -153,7 +153,7 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentSessionUser();
     if (!user) {
       return NextResponse.json(
-        { error: "Session invalide. Rechargez la page." },
+        { error: "Invalid session. Please reload the page." },
         { status: 401 }
       );
     }
@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Trop d'imports automatiques rapprochés. Patientez quelques secondes.",
+            "Too many automatic imports. Please wait a few seconds.",
         },
         { status: 429 }
       );
@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
         {
           error:
             parsed.error.issues[0]?.message ||
-            "Paramètres d'importation invalides",
+            "Invalid import parameters",
         },
         { status: 400 }
       );
@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
     if (fetchResult.pgns.length === 0) {
       return NextResponse.json(
         {
-          error: `Aucune partie publique récente trouvée pour « ${username} » sur ${
+          error: `No recent public games found for "${username}" on ${
             platform === "lichess" ? "Lichess" : "Chess.com"
           }.`,
         },
@@ -292,7 +292,8 @@ export async function POST(req: NextRequest) {
 
       const displayLabel =
         user.displayName.startsWith("Invité") ||
-        user.displayName.startsWith("Joueur")
+        user.displayName.startsWith("Joueur") ||
+        user.displayName.startsWith("Player")
           ? username
           : user.displayName;
 
@@ -354,7 +355,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "Impossible de contacter la plateforme externe ou d'analyser les parties.",
+          "Unable to reach the external platform or analyze the imported games.",
       },
       { status: 500 }
     );

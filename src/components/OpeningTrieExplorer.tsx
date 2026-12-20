@@ -5,6 +5,7 @@ import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { inspectOpeningTrieAtFen } from "@/lib/pgn-exporter";
 import { detectOpening } from "@/lib/openings";
+import { localizeOpeningName } from "@/lib/i18n";
 import { useLanguage } from "@/components/LanguageProvider";
 import type { OpeningSummaryItem, OpeningTrie } from "@/types/chess";
 
@@ -17,7 +18,7 @@ export function OpeningTrieExplorer({
   openingBook,
   favoriteOpenings,
 }: OpeningTrieExplorerProps) {
-  const { tx } = useLanguage();
+  const { locale, tx } = useLanguage();
   const [movesSan, setMovesSan] = useState<string[]>([]);
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">(
     "white"
@@ -194,7 +195,8 @@ export function OpeningTrieExplorer({
           <div className="rounded-lg border border-slate-800 bg-arena-950 p-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-emerald-300">
-                {detectedOpening.eco} • {detectedOpening.name}
+                {detectedOpening.eco} •{" "}
+                {localizeOpeningName(detectedOpening.name, locale)}
               </span>
               <span className="font-mono text-[11px] text-slate-400">
                 {tx("Turn:", "Trait :")}{" "}
@@ -284,7 +286,9 @@ export function OpeningTrieExplorer({
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-white">{op.name}</span>
+                    <span className="font-bold text-white">
+                      {localizeOpeningName(op.name, locale)}
+                    </span>
                     <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
                       {op.color === "w"
                         ? tx("White", "Blancs")

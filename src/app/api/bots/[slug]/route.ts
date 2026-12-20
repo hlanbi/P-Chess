@@ -13,7 +13,7 @@ export async function GET(
     const { slug: rawSlug } = await params;
     const slug = rawSlug?.trim();
     if (!slug || slug.length > 64) {
-      return NextResponse.json({ error: "Slug invalide" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid slug" }, { status: 400 });
     }
 
     const bot = await prisma.botProfile.findUnique({
@@ -29,7 +29,7 @@ export async function GET(
 
     if (!bot || !bot.isPublic) {
       return NextResponse.json(
-        { error: "Ce Clone IA est introuvable ou privé." },
+        { error: "This AI Clone is private or does not exist." },
         { status: 404 }
       );
     }
@@ -73,7 +73,7 @@ export async function GET(
   } catch (error) {
     console.error("[GET /api/bots/[slug]] Error:", error);
     return NextResponse.json(
-      { error: "Erreur lors du chargement du défi" },
+      { error: "Failed to load challenge." },
       { status: 500 }
     );
   }
@@ -88,7 +88,7 @@ export async function POST(
     const rl = checkRateLimit(`challenge_post:${ip}`, 20, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Trop de requêtes. Veuillez patienter quelques secondes." },
+        { error: "Too many requests. Please wait a few seconds." },
         { status: 429 }
       );
     }
@@ -96,7 +96,7 @@ export async function POST(
     const { slug: rawSlug } = await params;
     const slug = rawSlug?.trim();
     if (!slug || slug.length > 64) {
-      return NextResponse.json({ error: "Slug invalide" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid slug" }, { status: 400 });
     }
 
     const bot = await prisma.botProfile.findUnique({
@@ -105,14 +105,14 @@ export async function POST(
     });
 
     if (!bot || !bot.isPublic) {
-      return NextResponse.json({ error: "Clone introuvable" }, { status: 404 });
+      return NextResponse.json({ error: "Clone not found" }, { status: 404 });
     }
 
     const body = await req.json();
     const parsed = submitChallengeSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Données de défi invalides" },
+        { error: parsed.error.issues[0]?.message || "Invalid challenge payload" },
         { status: 400 }
       );
     }
@@ -126,7 +126,7 @@ export async function POST(
       verifier.loadPgn(pgn);
     } catch {
       return NextResponse.json(
-        { error: "Le PGN de la partie est invalide." },
+        { error: "Submitted game PGN is invalid." },
         { status: 400 }
       );
     }
@@ -134,7 +134,7 @@ export async function POST(
     const history = verifier.history();
     if (history.length < 4) {
       return NextResponse.json(
-        { error: "La partie doit comporter au moins 2 coups complets pour être homologuée." },
+        { error: "Game must have at least 2 full moves to be recorded." },
         { status: 400 }
       );
     }
@@ -145,14 +145,14 @@ export async function POST(
       const expectedResult = matedColor === challengerColor ? "loss" : "win";
       if (result !== expectedResult) {
         return NextResponse.json(
-          { error: "Le résultat déclaré ne correspond pas au mat final du PGN." },
+          { error: "Declared result does not match the checkmate in the PGN." },
           { status: 400 }
         );
       }
     } else if (verifier.isDraw()) {
       if (result !== "draw") {
         return NextResponse.json(
-          { error: "Le PGN se termine par une nulle, résultat incohérent." },
+          { error: "PGN ends in a draw; declared result is inconsistent." },
           { status: 400 }
         );
       }
@@ -160,7 +160,7 @@ export async function POST(
       // Non-mate win (e.g. clock flag): require at least 8 plies and non-losing board evaluation
       if (history.length < 8) {
         return NextResponse.json(
-          { error: "Une victoire hors échec et mat nécessite au moins 4 coups complets." },
+          { error: "A non-checkmate win requires at least 4 full moves." },
           { status: 400 }
         );
       }
@@ -169,7 +169,7 @@ export async function POST(
         challengerColor === "w" ? whiteEvalCp : -whiteEvalCp;
       if (challengerEvalCp < -400) {
         return NextResponse.json(
-          { error: "Position finale perdante incompatible avec une déclaration de victoire." },
+          { error: "Losing final position is incompatible with a win claim." },
           { status: 400 }
         );
       }
@@ -201,7 +201,7 @@ export async function POST(
   } catch (error) {
     console.error("[POST /api/bots/[slug]] Error:", error);
     return NextResponse.json(
-      { error: "Impossible d'enregistrer le défi" },
+      { error: "Unable to record challenge." },
       { status: 500 }
     );
   }

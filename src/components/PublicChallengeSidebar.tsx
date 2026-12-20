@@ -3,7 +3,7 @@
 import React from "react";
 import { StyleRadarChart } from "@/components/StyleRadarChart";
 import { useLanguage } from "@/components/LanguageProvider";
-import { localizeBotName } from "@/lib/i18n";
+import { localizeBotName, localizeOpeningName } from "@/lib/i18n";
 import type {
   GameSummaryStats,
   OpeningTrie,
@@ -106,7 +106,7 @@ export function PublicChallengeSidebar({
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-amber-300">
                 {tx("Post-Match Report", "Bilan Post-Match")} (
-                {challengerSummary.openingName})
+                {localizeOpeningName(challengerSummary.openingName, locale)})
               </span>
               <button
                 type="button"

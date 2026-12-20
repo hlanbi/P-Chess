@@ -6,28 +6,28 @@ export const updateProfileSchema = z.object({
   displayName: z
     .string()
     .trim()
-    .min(2, "Le nom d'affichage doit contenir au moins 2 caractères")
-    .max(32, "Le nom d'affichage ne peut pas dépasser 32 caractères")
+    .min(2, "Display name must be at least 2 characters")
+    .max(32, "Display name cannot exceed 32 characters")
     .regex(
       /^[a-zA-Z0-9À-ÿ _-]+$/,
-      "Caractères alphanumériques, espaces, tirets et underscores uniquement"
+      "Only letters, numbers, spaces, hyphens, and underscores are allowed"
     ),
   username: z
     .string()
     .trim()
     .regex(
       SAFE_USERNAME_REGEX,
-      "L'identifiant doit contenir entre 3 et 24 caractères (lettres, chiffres, _ ou -)"
+      "Username must be 3 to 24 characters (letters, numbers, _ or -)"
     )
     .optional(),
   password: z
     .string()
-    .min(8, "Le mot de passe doit contenir au moins 8 caractères")
-    .max(128, "Mot de passe trop long")
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password is too long")
     .optional(),
   currentPassword: z
     .string()
-    .min(1, "Mot de passe actuel requis")
+    .min(1, "Current password is required")
     .max(128)
     .optional(),
 });
@@ -42,8 +42,8 @@ export const loginActionSchema = z.discriminatedUnion("action", [
     username: z
       .string()
       .trim()
-      .regex(SAFE_USERNAME_REGEX, "Identifiant invalide"),
-    password: z.string().min(1, "Mot de passe requis").max(128),
+      .regex(SAFE_USERNAME_REGEX, "Invalid username"),
+    password: z.string().min(1, "Password is required").max(128),
   }),
   z.object({
     action: z.literal("reset_guest"),
@@ -79,7 +79,7 @@ export const moveTelemetrySchema = z.object({
 });
 
 export const createGameSchema = z.object({
-  pgn: z.string().trim().min(2, "PGN vide").max(25_000, "PGN trop volumineux"),
+  pgn: z.string().trim().min(2, "Empty PGN").max(25_000, "PGN payload is too large"),
   playerColor: z.enum(["w", "b"]).default("w"),
   result: z.enum(["1-0", "0-1", "1/2-1/2", "*"]).default("*"),
   source: z
@@ -94,11 +94,11 @@ export const externalImportSchema = z.object({
   username: z
     .string()
     .trim()
-    .min(2, "Le pseudo doit contenir au moins 2 caractères")
-    .max(30, "Le pseudo ne peut pas dépasser 30 caractères")
+    .min(2, "Username must be at least 2 characters")
+    .max(30, "Username cannot exceed 30 characters")
     .regex(
       /^[a-zA-Z0-9_-]+$/,
-      "Le pseudo ne peut contenir que des lettres, chiffres, tirets et underscores"
+      "Username may only contain letters, numbers, hyphens, and underscores"
     ),
   maxGames: z.number().int().min(1).max(15).default(6),
   perfType: z.enum(["all", "bullet", "blitz", "rapid", "classical"]).default("all"),
@@ -109,15 +109,15 @@ export const submitChallengeSchema = z.object({
   challengerName: z
     .string()
     .trim()
-    .min(2, "Le pseudo doit contenir au moins 2 caractères")
-    .max(28, "Le pseudo ne peut pas dépasser 28 caractères")
+    .min(2, "Nickname must be at least 2 characters")
+    .max(28, "Nickname cannot exceed 28 characters")
     .regex(
       /^[a-zA-Z0-9À-ÿ _-]+$/,
-      "Caractères alphanumériques, espaces, tirets et underscores uniquement"
+      "Only letters, numbers, spaces, hyphens, and underscores are allowed"
     ),
   challengerColor: z.enum(["w", "b"]),
   result: z.enum(["win", "loss", "draw"]),
-  pgn: z.string().trim().min(2, "PGN requis").max(25_000, "PGN trop volumineux"),
+  pgn: z.string().trim().min(2, "PGN is required").max(25_000, "PGN payload is too large"),
   challengerStyle: z
     .object({
       aggression: z.number().min(0).max(100),

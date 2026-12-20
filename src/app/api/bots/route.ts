@@ -114,7 +114,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     console.error("[GET /api/bots] Error:", error);
     return NextResponse.json(
-      { error: "Erreur lors du chargement du clone" },
+      { error: "Failed to load AI Clone." },
       { status: 500 }
     );
   }
@@ -124,13 +124,13 @@ export async function POST() {
   try {
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
     }
 
     const rl = checkRateLimit(`bots_post:${user.id}`, 15, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Trop de générations rapprochées. Patientez quelques secondes." },
+        { error: "Too many calibration requests. Please wait a few seconds." },
         { status: 429 }
       );
     }
@@ -145,7 +145,7 @@ export async function POST() {
       return NextResponse.json(
         {
           error:
-            "Joue ou importe au moins 1 à 3 parties avant de générer ton Clone IA.",
+            "Play or import at least 1 to 3 games before generating your AI Clone.",
         },
         { status: 400 }
       );
@@ -222,7 +222,7 @@ export async function POST() {
   } catch (error) {
     console.error("[POST /api/bots] Error:", error);
     return NextResponse.json(
-      { error: "Erreur lors de la génération du Clone IA" },
+      { error: "Failed to generate AI Clone." },
       { status: 500 }
     );
   }
@@ -232,14 +232,14 @@ export async function PATCH(req: NextRequest) {
   try {
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
     }
 
     const body = await req.json();
     const parsed = updateBotVisibilitySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Paramètre de visibilité invalide" },
+        { error: "Invalid visibility parameter." },
         { status: 400 }
       );
     }
@@ -250,7 +250,7 @@ export async function PATCH(req: NextRequest) {
     });
     if (!existing) {
       return NextResponse.json(
-        { error: "Aucun Clone IA trouvé pour ce profil." },
+        { error: "No AI Clone found for this profile." },
         { status: 404 }
       );
     }
@@ -265,7 +265,7 @@ export async function PATCH(req: NextRequest) {
   } catch (error) {
     console.error("[PATCH /api/bots] Error:", error);
     return NextResponse.json(
-      { error: "Impossible de modifier la visibilité du clone" },
+      { error: "Unable to update clone visibility." },
       { status: 500 }
     );
   }

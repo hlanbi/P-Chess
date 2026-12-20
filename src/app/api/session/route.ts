@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     const rl = checkRateLimit(`session_get_create:${ip}`, 15, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Trop de créations de sessions rapprochées. Patientez une minute." },
+        { error: "Too many session requests. Please wait a minute." },
         { status: 429 }
       );
     }
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     console.error("[GET /api/session] Error:", error);
     return NextResponse.json(
-      { error: "Impossible d'initialiser la session" },
+      { error: "Unable to initialize session." },
       { status: 500 }
     );
   }
@@ -59,14 +59,14 @@ export async function PATCH(req: NextRequest) {
     const rl = checkRateLimit(`session_patch:${ip}`, 20, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Trop de requêtes. Réessayez dans quelques secondes." },
+        { error: "Too many requests. Please try again shortly." },
         { status: 429 }
       );
     }
 
     const currentUser = await getCurrentSessionUser();
     if (!currentUser) {
-      return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
     }
 
     const dbUser = await prisma.user.findUnique({
@@ -74,14 +74,14 @@ export async function PATCH(req: NextRequest) {
       select: { id: true, isGuest: true, passwordHash: true, username: true },
     });
     if (!dbUser) {
-      return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     const body = await req.json();
     const parsed = updateProfileSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Données invalides" },
+        { error: parsed.error.issues[0]?.message || "Invalid payload" },
         { status: 400 }
       );
     }
@@ -103,7 +103,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              "Mot de passe actuel requis ou incorrect pour modifier l'identifiant ou le mot de passe.",
+              "Current password is required and must be valid to change your username or password.",
           },
           { status: 403 }
         );
@@ -126,7 +126,7 @@ export async function PATCH(req: NextRequest) {
       });
       if (collision && collision.id !== currentUser.id) {
         return NextResponse.json(
-          { error: "Cet identifiant est déjà utilisé par un autre joueur." },
+          { error: "This username is already taken by another player." },
           { status: 409 }
         );
       }
@@ -176,7 +176,7 @@ export async function PATCH(req: NextRequest) {
   } catch (error) {
     console.error("[PATCH /api/session] Error:", error);
     return NextResponse.json(
-      { error: "Erreur lors de la mise à jour du profil" },
+      { error: "Failed to update profile." },
       { status: 500 }
     );
   }
@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
     const rl = checkRateLimit(`session_post:${ip}`, 10, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Trop de tentatives. Veuillez patienter une minute." },
+        { error: "Too many login attempts. Please wait a minute." },
         { status: 429 }
       );
     }
@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
     const parsed = loginActionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Requête invalide" },
+        { error: parsed.error.issues[0]?.message || "Invalid request" },
         { status: 400 }
       );
     }
@@ -229,7 +229,7 @@ export async function POST(req: NextRequest) {
     );
     if (!userRl.allowed) {
       return NextResponse.json(
-        { error: "Trop de tentatives sur ce compte. Veuillez patienter une minute." },
+        { error: "Too many login attempts for this account. Please wait a minute." },
         { status: 429 }
       );
     }
@@ -248,7 +248,7 @@ export async function POST(req: NextRequest) {
       !verifyPassword(password, user.passwordHash)
     ) {
       return NextResponse.json(
-        { error: "Identifiant ou mot de passe incorrect." },
+        { error: "Invalid username or password." },
         { status: 401 }
       );
     }
@@ -270,7 +270,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("[POST /api/session] Error:", error);
     return NextResponse.json(
-      { error: "Erreur d'authentification" },
+      { error: "Authentication error." },
       { status: 500 }
     );
   }

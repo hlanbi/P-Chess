@@ -161,7 +161,12 @@ export default function CloneLabPage() {
         setBot((prev) => (prev ? { ...prev, isPublic: nextPublic } : null));
       }
     } catch {
-      setErrorMsg("Impossible de modifier la visibilité du clone.");
+      setErrorMsg(
+        tx(
+          "Unable to update clone visibility.",
+          "Impossible de modifier la visibilité du clone."
+        )
+      );
     }
   };
 
@@ -282,8 +287,10 @@ export default function CloneLabPage() {
 
       if (sparringChess.isCheckmate()) {
         setSparringBubble(
-          bot.personaConfig?.quotes?.defeat?.[0] ??
-            "Bien joué ! Tu as battu ton propre clone."
+          locale === "fr"
+            ? bot.personaConfig?.quotes?.defeat?.[0] ??
+                "Bien joué ! Tu as battu ton propre clone."
+            : "Well played! You beat your own AI Clone."
         );
       } else if (!sparringChess.isGameOver()) {
         triggerCloneSparringTurn(bot);

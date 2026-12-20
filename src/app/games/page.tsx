@@ -12,7 +12,7 @@ import { parseAndAnalyzePgn, splitMultiPgn } from "@/lib/pgn-importer";
 import { resolveMoveComparison } from "@/lib/chess-engine";
 import { extractBlunderPuzzlesFromGames } from "@/lib/blunder-trainer";
 import { buildAnnotatedPgn } from "@/lib/pgn-exporter";
-import { localizeArchetype } from "@/lib/i18n";
+import { localizeArchetype, localizeOpeningName } from "@/lib/i18n";
 import type {
   GameSummaryStats,
   MoveClassification,
@@ -1015,7 +1015,9 @@ export default function GamesAndImportPage() {
                           #{games.length - idx}
                         </span>
                         <h4 className="text-sm font-bold text-white">
-                          {g.openingName || tx("Chess Game", "Partie d'échecs")}
+                          {g.openingName
+                            ? localizeOpeningName(g.openingName, locale)
+                            : tx("Chess Game", "Partie d'échecs")}
                         </h4>
                         <span className="rounded border border-slate-700 bg-arena-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                           {g.source === "lichess_import"
@@ -1092,7 +1094,9 @@ export default function GamesAndImportPage() {
                 <div>
                   <h3 className="text-sm font-bold text-white">
                     {tx("Telemetry Inspector:", "Inspecteur Télémétrique :")}{" "}
-                    {selectedGame.openingName}
+                    {selectedGame.openingName
+                      ? localizeOpeningName(selectedGame.openingName, locale)
+                      : tx("Chess Game", "Partie d'échecs")}
                   </h3>
                   <p className="font-mono text-xs text-slate-400">
                     ACPL : {selectedGame.summaryStats?.acpl ?? 0} cp •{" "}
