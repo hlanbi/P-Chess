@@ -36,7 +36,7 @@
 <br />
 
 <a href="https://pchess-six.vercel.app">
-  <img src="docs/screenshots/public-challenge.png" alt="P-Chess Public Clone Challenge Arena with 5D Style Radar" width="100%" />
+  <img src="docs/screenshots/public-challenge-en.png" alt="P-Chess Public Clone Challenge Arena with 5D Style Radar" width="100%" />
 </a>
 
 </div>
@@ -45,11 +45,11 @@
 
 ## Try It in 30 Seconds
 
-No account or email required. Open **[pchess-six.vercel.app](https://pchess-six.vercel.app)** and follow 3 steps:
+No account or email required (English by default with a live **`EN | FR`** switcher in the header). Open **[pchess-six.vercel.app](https://pchess-six.vercel.app)** and follow 3 steps:
 
 | 1. Feed Your Games | 2. Build Your AI Clone | 3. Challenge & Compare |
 | :--- | :--- | :--- |
-| Go to **`Parties & Import`** (`/games`), enter your **Lichess** or **Chess.com** username, or click a **1-Click Style Pack** (Tal, Karpov, Club). | Open **`Mon Clone IA`** (`/clone`) and click **`Générer mon Clone`**. Your `OpeningTrie` and 5-axis `StyleVector` are computed instantly. | Share your public **`/bot/[slug]`** link with friends, test your Clone in the **Bot-vs-Bot Duel Arena**, or browse **`/clones`**. |
+| Go to **`Games & Import`** (`/games`), enter your **Lichess** or **Chess.com** username, or click a **1-Click Style Pack** (Romantic Attacker, Positional Fortress, Blitz Instinct). | Open **`My AI Clone`** (`/clone`) and click **`Generate my AI Clone`**. Your `OpeningTrie` and 5-axis `StyleVector` are computed instantly. | Share your public **`/bot/[slug]`** link with friends, test your Clone in the **Bot-vs-Bot Duel Arena**, or browse **`/clones`**. |
 
 ---
 
@@ -61,13 +61,13 @@ No account or email required. Open **[pchess-six.vercel.app](https://pchess-six.
       <strong>Clone Lab & 5D StyleVector (<code>/clone</code>)</strong><br />
       <sub>Estimated ELO, archetype bio, 5-axis radar, OpeningTrie Explorer, JSON DNA export, and Bot-vs-Bot Duel Arena.</sub>
       <br /><br />
-      <img src="docs/screenshots/clone-lab.png" alt="P-Chess Clone Lab" />
+      <img src="docs/screenshots/clone-lab-en.png" alt="P-Chess Clone Lab" />
     </td>
     <td width="50%">
       <strong>Calibration Arena (<code>/play</code>)</strong><br />
       <sub>Bias-free live game against the Web Worker engine with real clocks (Bullet, Blitz, Rapid) and post-game move replay.</sub>
       <br /><br />
-      <img src="docs/screenshots/play-arena.png" alt="P-Chess Play Arena" />
+      <img src="docs/screenshots/play-arena-en.png" alt="P-Chess Play Arena" />
     </td>
   </tr>
 </table>
@@ -178,9 +178,7 @@ Every push to `main` runs the full [`.github/workflows/ci.yml`](.github/workflow
    - *Why*: [`src/lib/rate-limit.ts`](src/lib/rate-limit.ts) uses an OOM-capped `Map` (`MAX_BUCKETS = 5000`) with zero external dependency.
    - *Limitation*: On multi-instance Vercel serverless isolates, limits are per-instance rather than globally shared.
    - *v2 Path*: Swap storage backend to Upstash Redis before scaling public traffic.
-3. **French-Only Interface**
-   - *Limitation*: UI copy and persona commentary are currently in French (`lang="fr"`). Adding `EN / FR` i18n is the first planned growth step.
-4. **React 18 on Next.js 16**
+3. **React 18 on Next.js 16**
    - *Limitation*: Pinned to React 18.3 for `react-chessboard@4.7.2` compatibility; migrating to React 19 + `react-chessboard@5` is planned ahead of Next.js 17.
 
 </details>

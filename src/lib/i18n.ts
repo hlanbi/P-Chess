@@ -65,6 +65,59 @@ const TRAIT_EN_MAP: Record<string, string> = {
   "Chirurgical dans les fins de partie": "Surgical in endgames",
 };
 
+const OPENING_EN_MAP: Record<string, string> = {
+  "Partie Italienne (Giuoco Piano)": "Italian Game (Giuoco Piano)",
+  "Défense des Deux Cavaliers": "Two Knights Defense",
+  "Partie Espagnole (Ruy Lopez)": "Ruy Lopez (Spanish Opening)",
+  "Espagnole : Défense Berlinoise": "Ruy Lopez: Berlin Defense",
+  "Défense Russe (Petrov)": "Petrov's Defense",
+  "Partie Écossaise": "Scotch Game",
+  "Gambit du Roi": "King's Gambit",
+  "Partie Viennoise": "Vienna Game",
+  "Défense Sicilienne": "Sicilian Defense",
+  "Sicilienne : Variante Alapin": "Sicilian Defense: Alapin Variation",
+  "Sicilienne Fermée": "Closed Sicilian",
+  "Sicilienne Ouverte": "Open Sicilian",
+  "Sicilienne : Variante Najdorf": "Sicilian Defense: Najdorf Variation",
+  "Sicilienne : Variante du Dragon": "Sicilian Defense: Dragon Variation",
+  "Défense Française": "French Defense",
+  "Française : Variante d'Avance": "French Defense: Advance Variation",
+  "Française : Variante Classique": "French Defense: Classical Variation",
+  "Défense Caro-Kann": "Caro-Kann Defense",
+  "Caro-Kann : Variante d'Avance": "Caro-Kann Defense: Advance Variation",
+  "Défense Scandinave": "Scandinavian Defense",
+  "Défense Pirc": "Pirc Defense",
+  "Défense Alekhine": "Alekhine's Defense",
+  "Gambit Dame": "Queen's Gambit",
+  "Gambit Dame Refusé": "Queen's Gambit Declined",
+  "Défense Slave": "Slav Defense",
+  "Gambit Dame Accepté": "Queen's Gambit Accepted",
+  "Système de Londres": "London System",
+  "Système de Londres (Indien)": "London System (Indian)",
+  "Défense Est-Indienne": "King's Indian Defense",
+  "Défense Nimzo-Indienne": "Nimzo-Indian Defense",
+  "Défense Grünfeld": "Grünfeld Defense",
+  "Défense Hollandaise": "Dutch Defense",
+  "Ouverture Anglaise": "English Opening",
+  "Ouverture Réti": "Réti Opening",
+  "Ouverture du Fianchetto": "King's Fianchetto Opening",
+  "Position initiale": "Starting Position",
+  "Ouverture du Pion Roi (1.e4)": "King's Pawn Opening (1.e4)",
+  "Ouverture du Pion Dame (1.d4)": "Queen's Pawn Opening (1.d4)",
+};
+
+export function localizeOpeningName(openingName: string, locale: Locale): string {
+  if (locale === "fr") return openingName;
+  const ecoMatch = openingName.match(/^(.*)\s(\([A-E]\d{2}\))$/);
+  if (ecoMatch) {
+    const base = ecoMatch[1];
+    const eco = ecoMatch[2];
+    const translated = OPENING_EN_MAP[base];
+    return translated ? `${translated} ${eco}` : openingName;
+  }
+  return OPENING_EN_MAP[openingName] ?? openingName;
+}
+
 export function localizeArchetype(archetype: string, locale: Locale): string {
   if (locale === "fr") return archetype;
   return ARCHETYPE_EN_MAP[archetype] ?? archetype;
@@ -122,8 +175,10 @@ export function localizeCloneBio(
     params.personaConfig.archetypeTitle,
     "en"
   ).toLowerCase();
-  const topOpening =
-    params.personaConfig.favoriteOpenings?.[0]?.name ?? "my signature lines";
+  const rawTopOpening = params.personaConfig.favoriteOpenings?.[0]?.name;
+  const topOpening = rawTopOpening
+    ? localizeOpeningName(rawTopOpening, "en")
+    : "my signature lines";
   return `I am ${owner}'s AI chess twin (~${params.estimatedElo} ELO). Calibrated from real games: ${arch}, specialist in ${topOpening}, with an aggression index of ${params.styleVector.aggression}/100 and ${params.styleVector.precision}% accuracy.`;
 }
 
@@ -139,7 +194,10 @@ export function localizeCloneGreeting(
     );
   }
   const owner = extractOwnerNameFromBotName(botName);
-  const topOpening = personaConfig?.favoriteOpenings?.[0]?.name;
+  const rawTopOpening = personaConfig?.favoriteOpenings?.[0]?.name;
+  const topOpening = rawTopOpening
+    ? localizeOpeningName(rawTopOpening, "en")
+    : null;
   return topOpening
     ? `Hey! I'm ${owner}'s AI Clone. Ready to face my repertoire (${topOpening})?`
     : `Hey! I'm ${owner}'s AI Clone. Make your opening move and test my style.`;
