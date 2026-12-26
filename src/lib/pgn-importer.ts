@@ -238,7 +238,18 @@ export function parsePgnFast(
     inaccuraciesCount: 0,
     avgMoveTimeMs,
     openingName: opening.name,
+    playerElo,
   };
+
+  const whiteHeader = extractHeader(pgnText, "White");
+  const blackHeader = extractHeader(pgnText, "Black");
+  const whiteEloHeader = extractHeader(pgnText, "WhiteElo");
+  const blackEloHeader = extractHeader(pgnText, "BlackElo");
+  if (whiteHeader) replay.header("White", whiteHeader);
+  if (blackHeader) replay.header("Black", blackHeader);
+  if (whiteEloHeader) replay.header("WhiteElo", whiteEloHeader);
+  if (blackEloHeader) replay.header("BlackElo", blackEloHeader);
+  if (result !== "*") replay.header("Result", result);
 
   return {
     pgn: replay.pgn() || pgnText,
@@ -323,6 +334,16 @@ export function parseAndAnalyzePgn(
       moveMetrics.push(telemetryItem);
     }
   }
+
+  const whiteHeader = extractHeader(pgnText, "White");
+  const blackHeader = extractHeader(pgnText, "Black");
+  const whiteEloHeader = extractHeader(pgnText, "WhiteElo");
+  const blackEloHeader = extractHeader(pgnText, "BlackElo");
+  if (whiteHeader) replay.header("White", whiteHeader);
+  if (blackHeader) replay.header("Black", blackHeader);
+  if (whiteEloHeader) replay.header("WhiteElo", whiteEloHeader);
+  if (blackEloHeader) replay.header("BlackElo", blackEloHeader);
+  if (result !== "*") replay.header("Result", result);
 
   return {
     pgn: replay.pgn() || pgnText,

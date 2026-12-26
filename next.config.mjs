@@ -9,10 +9,19 @@ const nextConfig = {
   },
   async headers() {
     const scriptSrc = isProd
-      ? "script-src 'self' 'unsafe-inline' blob:"
-      : "script-src 'self' 'unsafe-eval' 'unsafe-inline' blob:";
+      ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:"
+      : "script-src 'self' 'unsafe-eval' 'unsafe-inline' 'wasm-unsafe-eval' blob:";
 
     return [
+      {
+        source: "/stockfish/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
       {
         source: "/(.*)",
         headers: [

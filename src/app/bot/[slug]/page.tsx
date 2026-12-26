@@ -26,6 +26,7 @@ import {
 import {
   analyzeSingleMoveAsync,
   selectCloneMoveAsync,
+  warmupStockfishEngine,
 } from "@/lib/chess-worker-client";
 import { buildAnnotatedPgn } from "@/lib/pgn-exporter";
 import {
@@ -102,6 +103,7 @@ export default function PublicBotChallengePage() {
 
   useEffect(() => {
     turnTimestampRef.current = Date.now();
+    warmupStockfishEngine();
   }, []);
 
   useEffect(() => {
@@ -398,7 +400,8 @@ export default function PublicBotChallengePage() {
           activeBot.styleVector,
           activeBot.openingBook,
           activeBot.personaConfig,
-          ply
+          ply,
+          activeBot.estimatedElo
         );
 
         if (decision) {
@@ -500,7 +503,8 @@ export default function PublicBotChallengePage() {
             bot.styleVector,
             bot.openingBook,
             bot.personaConfig,
-            1
+            1,
+            bot.estimatedElo
           );
           if (decision) {
             const m = chess.move(decision.san);
@@ -985,9 +989,11 @@ export default function PublicBotChallengePage() {
                           )
                         : cloneDecision.source === "human_imprecision"
                         ? tx(
-                            "Faithful human inaccuracy",
-                            "Imprécision humaine fidèle"
+                            "Calibrated human slip",
+                            "Imprécision humaine calibrée"
                           )
+                        : cloneDecision.engine === "stockfish19"
+                        ? "Stockfish 19 • StyleVector"
                         : "StyleVector Multi-PV"}
                     </span>
                   )}

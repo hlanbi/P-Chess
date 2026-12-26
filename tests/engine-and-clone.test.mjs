@@ -16,7 +16,9 @@ import {
 import {
   buildBotProfileFromGames,
   selectCloneMove,
+  selectCloneMoveFromCandidates,
 } from "../src/lib/clone-engine.ts";
+import { mapStockfishLinesToCandidates } from "../src/lib/stockfish-client.ts";
 import {
   computeBotDelayMs,
   formatClockMs,
@@ -511,5 +513,94 @@ describe("9. Clone Engine v2 (OpeningSetupDNA, Power-Law Book, Uniform Multi-PV 
       e4Count >= 54,
       `Expected main line e4 to dominate (>90%), got ${e4Count}/${trials}`
     );
+  });
+});
+
+describe("10. Clone Engine v3 (Stockfish 19 Multi-PV Mapping, Real PGN ELO & Mate Guard)", () => {
+  it("extracts real median ELO from Chess.com/Lichess PGN headers", () => {
+    const pgns = [
+      `[White "Amine"]\n[Black "Opp1"]\n[WhiteElo "1740"]\n[BlackElo "1720"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 1-0`,
+      `[White "Opp2"]\n[Black "Amine"]\n[WhiteElo "1790"]\n[BlackElo "1780"]\n[Result "0-1"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 0-1`,
+      `[White "Amine"]\n[Black "Opp3"]\n[WhiteElo "1760"]\n[BlackElo "1755"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 1-0`,
+    ];
+
+    const games = pgns.map((raw) => {
+      const parsed = parsePgnFast(raw, "w", "Amine");
+      assert.ok(parsed && parsed.summaryStats);
+      return {
+        pgn: parsed.pgn,
+        playerColor: parsed.playerColor,
+        result: parsed.result,
+        openingName: parsed.summaryStats.openingName,
+        moveMetrics: [],
+        summaryStats: parsed.summaryStats,
+      };
+    });
+
+    const profile = buildBotProfileFromGames(games, "Amine");
+    assert.equal(profile.styleVector.behavioralDna?.measuredElo, 1760);
+    assert.equal(profile.estimatedElo, 1760);
+  });
+
+  it("maps Stockfish 19 UCI Multi-PV lines to tagged candidates and never misses mate-in-1", () => {
+    // Scholar's mate in 1 position: White to move, Qxf7#
+    const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+    const candidates = mapStockfishLinesToCandidates(fen, [
+      { uci: "h5f7", evalActiveCp: 9475 },
+      { uci: "g1f3", evalActiveCp: 40 },
+      { uci: "b1c3", evalActiveCp: 25 },
+    ]);
+
+    assert.equal(candidates.length, 3);
+    assert.equal(candidates[0].san, "Qxf7#");
+    assert.equal(candidates[0].cpLoss, 0);
+    assert.equal(candidates[0].isCheck, true);
+    assert.ok(candidates[1].cpLoss > 9000);
+
+    const dummyStyle = {
+      aggression: 40,
+      solidity: 75,
+      precision: 70,
+      complexity: 45,
+      speed: 65,
+      acpl: 35,
+      blunderRate: 0.08,
+      inaccuracyRate: 0.15,
+      bestPhase: "middlegame",
+    };
+    const dummyPersona = {
+      archetypeId: "granite_fortress",
+      archetypeTitle: "La Forteresse de Granit",
+      archetypeSubtitle: "Solid",
+      badgeColor: "sky",
+      bio: "Test",
+      traits: [],
+      favoriteOpenings: [],
+      quotes: {
+        greeting: ["Hi"],
+        inBook: ["Book"],
+        aggressiveMove: ["Attack"],
+        solidMove: ["Solid"],
+        capture: ["Capture"],
+        check: ["Checkmate!"],
+        blunderPlayed: ["Oops"],
+        opponentBlunder: ["Punish"],
+        victory: ["GG"],
+        defeat: ["WP"],
+      },
+    };
+
+    const decision = selectCloneMoveFromCandidates(
+      fen,
+      candidates,
+      dummyStyle,
+      dummyPersona,
+      7,
+      1400,
+      "stockfish19"
+    );
+    assert.ok(decision);
+    assert.equal(decision.san, "Qxf7#");
+    assert.equal(decision.engine, "stockfish19");
   });
 });

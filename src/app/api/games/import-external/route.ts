@@ -22,7 +22,7 @@ const CHESSCOM_ARCHIVE_REGEX =
  * Remaining games (up to 80 total) use ultra-fast structural + [%clk] parsing (<2ms/game)
  * to build a deep, faithful OpeningTrie and OpeningSetupDNA without timing out serverless requests.
  */
-const DEEP_TELEMETRY_GAME_LIMIT = 10;
+const DEEP_TELEMETRY_GAME_LIMIT = 8;
 
 async function fetchLichessPgns(
   username: string,
@@ -114,8 +114,8 @@ async function fetchChessComPgns(
     };
   }
 
-  // Inspect up to the 6 most recent monthly archives so up to 80 games can be collected easily
-  const recentArchives = archives.slice(-6).reverse();
+  // Inspect up to the 12 most recent monthly archives so up to 150 games can be collected easily
+  const recentArchives = archives.slice(-12).reverse();
   const collectedPgns: string[] = [];
 
   for (const archiveUrl of recentArchives) {
@@ -279,11 +279,14 @@ export async function POST(req: NextRequest) {
 
       const opening = detectOpening(movesSan);
       const summaryStats = useDeepAnalysis
-        ? computeGameSummaryStats(
-            analyzed.moveMetrics,
-            analyzed.playerColor,
-            movesSan
-          )
+        ? {
+            ...computeGameSummaryStats(
+              analyzed.moveMetrics,
+              analyzed.playerColor,
+              movesSan
+            ),
+            ...(analyzed.playerElo ? { playerElo: analyzed.playerElo } : {}),
+          }
         : analyzed.summaryStats ??
           computeGameSummaryStats([], analyzed.playerColor, movesSan);
 
@@ -324,7 +327,7 @@ export async function POST(req: NextRequest) {
     const allUserGames = await prisma.game.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      take: 150,
+      take: 200,
     });
 
     if (autoSyncClone && allUserGames.length >= 1) {

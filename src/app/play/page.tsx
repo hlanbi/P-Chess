@@ -11,6 +11,7 @@ import {
 import {
   analyzeGameBatchAsync,
   selectAiMoveAsync,
+  warmupStockfishEngine,
 } from "@/lib/chess-worker-client";
 import {
   computeBotDelayMs,
@@ -88,6 +89,10 @@ interface RawRecordedMove {
 export default function PlayArenaPage() {
   const { user, refreshSession } = useSession();
   const { locale, tx } = useLanguage();
+
+  useEffect(() => {
+    warmupStockfishEngine();
+  }, []);
 
   const [chess] = useState<Chess>(() => new Chess());
   const [fen, setFen] = useState<string>(chess.fen());

@@ -10,7 +10,10 @@ import { StyleRadarChart } from "@/components/StyleRadarChart";
 import { OpeningTrieExplorer } from "@/components/OpeningTrieExplorer";
 import { CloneDuelArena } from "@/components/CloneDuelArena";
 import type { CloneMoveDecision } from "@/lib/clone-engine";
-import { selectCloneMoveAsync } from "@/lib/chess-worker-client";
+import {
+  selectCloneMoveAsync,
+  warmupStockfishEngine,
+} from "@/lib/chess-worker-client";
 import {
   extractOwnerNameFromBotName,
   localizeArchetype,
@@ -76,6 +79,10 @@ export default function CloneLabPage() {
     null
   );
   const [sparringBubble, setSparringBubble] = useState<string>("");
+
+  useEffect(() => {
+    warmupStockfishEngine();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -189,7 +196,8 @@ export default function CloneLabPage() {
           activeBot.styleVector,
           activeBot.openingBook,
           activeBot.personaConfig,
-          ply
+          ply,
+          activeBot.estimatedElo
         );
 
         if (decision) {
@@ -234,7 +242,8 @@ export default function CloneLabPage() {
             bot.styleVector,
             bot.openingBook,
             bot.personaConfig,
-            1
+            1,
+            bot.estimatedElo
           );
           if (decision) {
             const m = sparringChess.move(decision.san);
@@ -524,10 +533,14 @@ export default function CloneLabPage() {
 
                 <div className="text-right rounded-lg border border-slate-800 bg-arena-950 px-4 py-2.5">
                   <div className="font-mono text-xl font-bold text-amber-400">
-                    ~{bot.estimatedElo} ELO
+                    {bot.styleVector.behavioralDna?.measuredElo
+                      ? `${bot.estimatedElo} ELO`
+                      : `~${bot.estimatedElo} ELO`}
                   </div>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    {tx("Estimated Strength", "Force Estimée")}
+                    {bot.styleVector.behavioralDna?.measuredElo
+                      ? tx("Real Rating (Stockfish 19)", "ELO Réel (Stockfish 19)")
+                      : tx("Estimated Strength", "Force Estimée")}
                   </div>
                 </div>
               </div>
@@ -620,8 +633,8 @@ export default function CloneLabPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300">
                       {tx(
-                        "Clone Engine v2 • Repertoire & Habits",
-                        "Clone Engine v2 • Répertoire & Habitudes"
+                        "Clone Engine v3 • Stockfish 19 + Repertoire",
+                        "Clone Engine v3 • Stockfish 19 + Répertoire"
                       )}
                     </span>
                     <span className="font-mono text-[11px] text-slate-300">
@@ -839,10 +852,12 @@ export default function CloneLabPage() {
                             )
                           : cloneDecision.source === "human_imprecision"
                             ? tx(
-                                "Simulated human inaccuracy",
-                                "Imprécision humaine simulée"
+                                "Calibrated human slip",
+                                "Imprécision humaine calibrée"
                               )
-                            : "StyleVector Multi-PV"}
+                            : cloneDecision.engine === "stockfish19"
+                              ? "Stockfish 19 • StyleVector"
+                              : "StyleVector Multi-PV"}
                     </span>
                   )}
                 </div>

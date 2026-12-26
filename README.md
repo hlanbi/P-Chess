@@ -93,8 +93,8 @@ No account or email required (English by default with a live **`EN | FR`** switc
       Pulls public games directly via Lichess & Chess.com APIs, parses real move times from PGN <code>[%clk]</code> tags, and automatically converts your worst blunders into interactive tactical puzzles.
     </td>
     <td width="50%" valign="top">
-      <h4>Client-Side Web Worker Engine (<code>/play</code>)</h4>
-      Runs alpha-beta Multi-PV search with recursive <strong>Quiescence Search</strong> (MVV-LVA + Delta Pruning) inside a dedicated Web Worker, keeping board animations smooth with zero GPU server cost.
+      <h4>Client-Side Stockfish 19 WASM Engine (<code>/play</code> &amp; <code>/clone</code>)</h4>
+      Runs <strong>Stockfish 19 Lite single-threaded WASM</strong> (1.8 MB, zero <code>SharedArrayBuffer</code> headers) inside a dedicated browser Web Worker for 10–12 ply Multi-PV evaluations, calibrated to your real Chess.com/Lichess ELO and behavioral DNA with zero GPU server cost.
     </td>
   </tr>
   <tr>
@@ -117,8 +117,8 @@ No account or email required (English by default with a live **`EN | FR`** switc
 flowchart LR
   subgraph Client["Browser (React 18 + Next.js App Router)"]
     UI["Pages: /play · /games · /clone · /clones · /bot/slug"]
-    Worker["Dedicated Web Worker (chess.worker.ts)"]
-    Engine["Alpha-Beta Multi-PV + Quiescence + OpeningTrie + StyleVector"]
+    Worker["Stockfish 19 Lite WASM Worker (1.8 MB, Multi-PV Depth 10-12)"]
+    Engine["OpeningTrie (24 plies) + OpeningSetupDNA + Real ELO + StyleVector"]
     UI <--> Worker
     Worker --> Engine
   end
@@ -145,7 +145,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Frontend & Routing** | Next.js 16.5 (App Router, Turbopack), React 18, TypeScript 5.6, Tailwind CSS | [`src/app/`](src/app/), [`next.config.mjs`](next.config.mjs) |
 | **Database & ORM** | Prisma 5, SQLite (local dev), Neon PostgreSQL (production) | [`prisma/schema.prisma`](prisma/schema.prisma), [`prisma/schema.postgres.prisma`](prisma/schema.postgres.prisma) |
-| **Chess & Cloning Engine** | `chess.js`, Multi-PV Alpha-Beta + Quiescence, `OpeningTrie`, `StyleVector` | [`src/lib/chess-engine.ts`](src/lib/chess-engine.ts), [`src/lib/clone-engine.ts`](src/lib/clone-engine.ts), [`src/lib/chess.worker.ts`](src/lib/chess.worker.ts) |
+| **Chess & Cloning Engine** | Stockfish 19 Lite WASM (Web Worker), `chess.js`, `OpeningTrie`, `OpeningSetupDNA`, `StyleVector` | [`src/lib/stockfish-client.ts`](src/lib/stockfish-client.ts), [`src/lib/clone-engine.ts`](src/lib/clone-engine.ts), [`src/lib/chess-engine.ts`](src/lib/chess-engine.ts) |
 | **Security & Validation** | HMAC-SHA256 (`timingSafeEqual`), `scrypt`, Zod 4.6, OWASP headers | [`src/lib/session.ts`](src/lib/session.ts), [`src/lib/validations.ts`](src/lib/validations.ts) |
 | **Testing & CI** | Node Test Runner (Unit + API Integration) + Playwright Chromium E2E | [`tests/`](tests/), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 
@@ -160,7 +160,7 @@ Every push to `main` runs the full [`.github/workflows/ci.yml`](.github/workflow
 
 - **Dependency Audit**: `npm audit --omit=dev --audit-level=high` (`0` vulnerabilities)
 - **Dual Schema Validation**: `npm run prisma:validate` (SQLite + PostgreSQL schemas)
-- **Unit & Security Suite**: `npm test` (15 tests across 9 suites: openings, Quiescence horizon-blunder detection, `%clk` parsing, `OpeningTrie` power-law weighting, `OpeningSetupDNA` move-order resilience, LOO fidelity backtest, blunder puzzles, rate-limiter OOM cap, `scrypt` + session fingerprint rotation, annotated PGN export)
+- **Unit & Security Suite**: `npm test` (17 tests across 10 suites: openings, Quiescence horizon-blunder detection, `%clk` parsing, `OpeningTrie` power-law weighting, `OpeningSetupDNA` move-order resilience, LOO fidelity backtest, Stockfish 19 Multi-PV mapping + real PGN ELO + mate-in-1 guard, blunder puzzles, rate-limiter OOM cap, `scrypt` + session fingerprint rotation, annotated PGN export)
 - **Static Checks**: `npm run typecheck` (`tsc --noEmit`) + `npm run lint` (ESLint 9 strict React rules)
 - **API Integration Suite**: `npm run test:integration` (live Next.js server + isolated DB testing `/api/health`, OWASP headers, auth lifecycle, server-authoritative PGN telemetry, private/public bot toggle, forged checkmate rejection, and per-bot OpenGraph PNG generation)
 - **Browser E2E Journey**: `npm run test:e2e` (Playwright Chromium full flow from `/` -> `/play` -> `/games` -> `/clone` -> `/clones` -> `/bot/[slug]` asserting 0 console errors, 0 uncaught page errors, and 0 `5xx` responses)
@@ -170,10 +170,10 @@ Every push to `main` runs the full [`.github/workflows/ci.yml`](.github/workflow
 <details id="engineering-trade-offs--roadmap">
 <summary><strong>Engineering Trade-offs & Known Limitations (click to expand)</strong></summary>
 
-1. **Client-Side Heuristic Engine vs. Stockfish WASM / Maia ONNX**
-   - *Why*: Running a lightweight TypeScript alpha-beta + recursive Quiescence engine in a Web Worker yields instant startup, `$0` server GPU cost, and keeps the CSP strict (no `wasm-unsafe-eval`).
-   - *Limitation*: While `OpeningTrie` mirrors opening preferences faithfully, midgame/endgame tactical strength is below Stockfish/Maia (noticeable above ~1500 Elo).
-   - *v2 Path*: Plug an optional Stockfish WASM / Maia ONNX worker mode for high-Elo human move prediction and deeper blunder analysis.
+1. **Stockfish 19 WASM Conditioning vs. Fine-Tuned Neural Human Priors (Maia ONNX)**
+   - *Why*: Running Stockfish 19 Lite single-threaded WASM (1.8 MB) in the browser yields true 10–12 ply tactical evaluation, real ELO calibration from PGN headers, and `$0` GPU server cost.
+   - *Limitation*: Re-weighting Stockfish Multi-PV candidates by `StyleVector` + `BehavioralDna` is tactically strong and respects openings/setups faithfully, whereas subtle human strategic blind spots in quiet midgames can be captured even more accurately by a human-trained neural prior.
+   - *v4 Path*: Layer an optional Maia Chess ONNX human move predictor (`onnxruntime-web`) on top of Stockfish 19's tactical sanity filter.
 2. **In-Memory Rate Limiter on Serverless**
    - *Why*: [`src/lib/rate-limit.ts`](src/lib/rate-limit.ts) uses an OOM-capped `Map` (`MAX_BUCKETS = 5000`) with zero external dependency.
    - *Limitation*: On multi-instance Vercel serverless isolates, limits are per-instance rather than globally shared.

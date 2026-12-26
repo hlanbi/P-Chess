@@ -406,7 +406,8 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
         activeBot.styleVector,
         activeBot.openingBook,
         activeBot.personaConfig,
-        ply
+        ply,
+        activeBot.estimatedElo
       );
 
       if (!decision) {
@@ -425,10 +426,14 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
 
         const sourceLabel =
           decision.source === "opening_book"
-            ? `Livre (${decision.bookFrequencyPct ?? 100}%)`
-            : decision.source === "human_imprecision"
-              ? "Hésitation humaine"
-              : "StyleVector";
+            ? `Book (${decision.bookFrequencyPct ?? 100}%)`
+            : decision.source === "opening_setup"
+              ? `Setup DNA (${decision.setupFrequencyPct ?? 50}%)`
+              : decision.source === "human_imprecision"
+                ? tx("Human slip", "Hésitation humaine")
+                : decision.engine === "stockfish19"
+                  ? "Stockfish 19"
+                  : "StyleVector";
 
         const entry: DuelLogEntry = {
           ply,
@@ -459,7 +464,7 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
     } finally {
       setStepComputing(false);
     }
-  }, [duelChess, opponentBot, stepComputing, userBot, userBotColor]);
+  }, [duelChess, opponentBot, stepComputing, tx, userBot, userBotColor]);
 
   useEffect(() => {
     if (!isAutoPlaying) return;

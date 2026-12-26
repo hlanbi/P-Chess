@@ -21,7 +21,7 @@ export async function GET() {
     const rawGames = await prisma.game.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      take: 150,
+      take: 200,
     });
 
     const games = rawGames.map((g) => ({

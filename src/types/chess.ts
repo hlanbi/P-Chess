@@ -35,6 +35,8 @@ export interface BehavioralDna {
   openingFidelityPct: number;
   /** Overall behavioral confidence combining volume, color coverage, and LOO match (0-100) */
   styleFidelityPct: number;
+  /** Real median ELO extracted from Chess.com / Lichess PGN headers when available */
+  measuredElo?: number;
 }
 
 export interface StyleVector {
@@ -142,6 +144,7 @@ export interface GameSummaryStats {
   inaccuraciesCount: number;
   avgMoveTimeMs: number;
   openingName: string;
+  playerElo?: number;
 }
 
 export interface SessionUserDTO {

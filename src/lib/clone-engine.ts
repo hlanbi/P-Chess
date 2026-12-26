@@ -196,6 +196,7 @@ export function buildBotProfileFromGames(
   // Fallback accuracy from summaryStats when games were fast-imported (moveMetrics = [])
   let sumFallbackAcpl = 0;
   let fallbackAcplCount = 0;
+  const observedElos: number[] = [];
 
   const phaseLoss = {
     opening: { loss: 0, count: 0 },
@@ -213,6 +214,22 @@ export function buildBotProfileFromGames(
     if (typeof game.summaryStats?.acpl === "number" && game.summaryStats.acpl > 0) {
       sumFallbackAcpl += game.summaryStats.acpl;
       fallbackAcplCount++;
+    }
+
+    // Extract real ELO from summaryStats or PGN headers ([WhiteElo]/[BlackElo])
+    let gameElo = game.summaryStats?.playerElo;
+    if (!gameElo && game.pgn) {
+      const eloTag = pColor === "w" ? "WhiteElo" : "BlackElo";
+      const match = game.pgn.match(new RegExp(`\\[${eloTag}\\s+"(\\d+)"\\]`, "i"));
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (!Number.isNaN(parsed) && parsed >= 400 && parsed <= 3400) {
+          gameElo = parsed;
+        }
+      }
+    }
+    if (gameElo && gameElo >= 400 && gameElo <= 3400) {
+      observedElos.push(gameElo);
     }
 
     // Replay game to populate OpeningTrie (20 plies) + OpeningSetupDNA + BehavioralDNA
@@ -267,9 +284,9 @@ export function buildBotProfileFromGames(
       }
     }
 
-    // Replay for OpeningTrie (plies 1..20), SetupDNA (plies 1..20), and game-level habits
+    // Replay for OpeningTrie (plies 1..24), SetupDNA (plies 1..20), and game-level habits
     const replay = new Chess();
-    const maxBookPly = Math.min(historyVerbose.length, 20);
+    const maxBookPly = Math.min(historyVerbose.length, 24);
     const gameSetupKeys = new Set<string>();
     const openingSteps: Array<{
       normFen: string;
@@ -399,6 +416,18 @@ export function buildBotProfileFromGames(
     98
   );
 
+  // Compute real median ELO from Chess.com / Lichess headers when present
+  let measuredElo: number | undefined;
+  if (observedElos.length > 0) {
+    const sortedElos = [...observedElos].sort((a, b) => a - b);
+    const mid = Math.floor(sortedElos.length / 2);
+    const median =
+      sortedElos.length % 2 === 1
+        ? sortedElos[mid]
+        : (sortedElos[mid - 1] + sortedElos[mid]) / 2;
+    measuredElo = clamp(median / 10, 50, 320) * 10;
+  }
+
   const behavioralDna: BehavioralDna = {
     whiteGamesCount: colorTotals.w,
     blackGamesCount: colorTotals.b,
@@ -416,6 +445,7 @@ export function buildBotProfileFromGames(
     wingPawnPushPct: clamp((wingPawnPushGames / totalValidGames) * 100, 0, 100),
     openingFidelityPct,
     styleFidelityPct,
+    ...(measuredElo !== undefined ? { measuredElo } : {}),
   };
 
   const confidence = clamp(
@@ -501,13 +531,14 @@ export function buildBotProfileFromGames(
     behavioralDna,
   };
 
-  // Estimate ELO from precision, ACPL and blunderRate
+  // Prefer real measured ELO from Chess.com/Lichess PGN headers when available;
+  // otherwise estimate from precision, ACPL, and blunderRate.
   const rawElo =
     850 +
     precision * 13.5 -
     blunderRate * 950 +
     Math.min(120, gamesAnalyzed * 4);
-  const estimatedElo = clamp(rawElo / 10, 80, 235) * 10;
+  const estimatedElo = measuredElo ?? clamp(rawElo / 10, 80, 235) * 10;
 
   const favoriteOpenings: OpeningSummaryItem[] = Array.from(
     openingMap.values()
@@ -661,6 +692,7 @@ export interface CloneMoveDecision {
   san: string;
   uci: string;
   source: "opening_book" | "opening_setup" | "style_engine" | "human_imprecision";
+  engine?: "opening_book" | "stockfish19" | "ts_fallback";
   bookFrequencyPct?: number;
   setupFrequencyPct?: number;
   candidateInfo?: CandidateMoveAnalysis;
@@ -672,95 +704,142 @@ function pickRandom<T>(arr: T[]): T {
 }
 
 /**
- * Core Move Selector for Clone Engine v2 during a live game.
- * 4-tier behavioral decision pipeline:
- * 1) Power-law weighted OpeningTrie lookup (plies 1..20) favoring the player's main lines
- * 2) OpeningSetupDNA fallback (plies 1..20) preserving the player's signature system/piece squares even after opponent move-order deviations
- * 3) Calibrated human-like imprecision injection (ply > 10) matching real historical blunder rate
- * 4) Tight Multi-PV candidate scoring weighted by StyleVector + BehavioralDna (castling side, queen trades, fianchetto, wing pushes)
+ * Tier 1: Power-law weighted OpeningTrie lookup (plies 1..24).
+ * Runs in <1ms before any engine search so opening repertoire moves are instant and exact.
  */
-export function selectCloneMove(
+export function tryOpeningTrieMove(
   fen: string,
-  style: StyleVector,
   openingBook: OpeningTrie,
   persona: PersonaConfig,
   ply: number
 ): CloneMoveDecision | null {
-  const probeChess = new Chess(fen);
-  const activeColor = probeChess.turn() as PlayerColor;
-  const dna = style.behavioralDna;
+  if (ply > 24) return null;
 
-  // 1. Power-law weighted OpeningTrie lookup during the first 20 plies
-  if (ply <= 20) {
-    const normFen = normalizeFen(fen);
-    const bookMoves = openingBook[normFen];
-    if (bookMoves && Object.keys(bookMoves).length > 0) {
-      const entries = Object.entries(bookMoves).sort((a, b) => b[1] - a[1]);
-      const totalCount = entries.reduce((acc, [, cnt]) => acc + cnt, 0);
+  const normFen = normalizeFen(fen);
+  const bookMoves = openingBook[normFen];
+  if (!bookMoves || Object.keys(bookMoves).length === 0) return null;
 
-      // Power-law exponent (1.85) ensures main repertoire lines dominate 1-off accidental sidelines
-      // while preserving authentic variety when the player genuinely splits two openings.
-      const exponent = ply <= 6 ? 2.0 : 1.75;
-      const weighted = entries.map(([san, cnt]) => ({
-        san,
-        cnt,
-        weight: Math.pow(cnt, exponent),
-      }));
-      const totalWeight = weighted.reduce((acc, w) => acc + w.weight, 0);
+  const entries = Object.entries(bookMoves).sort((a, b) => b[1] - a[1]);
+  const totalCount = entries.reduce((acc, [, cnt]) => acc + cnt, 0);
 
-      let r = Math.random() * totalWeight;
-      let chosen = weighted[0];
-      for (const item of weighted) {
-        r -= item.weight;
-        if (r <= 0) {
-          chosen = item;
-          break;
-        }
-      }
+  // Power-law exponent ensures main repertoire lines dominate 1-off sidelines
+  // while preserving genuine variety when the player splits two openings.
+  const exponent = ply <= 8 ? 2.0 : 1.75;
+  const weighted = entries.map(([san, cnt]) => ({
+    san,
+    cnt,
+    weight: Math.pow(cnt, exponent),
+  }));
+  const totalWeight = weighted.reduce((acc, w) => acc + w.weight, 0);
 
-      try {
-        const moveObj = probeChess.move(chosen.san);
-        if (moveObj) {
-          const freqPct = Math.round((chosen.cnt / totalCount) * 100);
-          return {
-            san: moveObj.san,
-            uci: `${moveObj.from}${moveObj.to}${moveObj.promotion ?? ""}`,
-            source: "opening_book",
-            bookFrequencyPct: freqPct,
-            commentary: `${pickRandom(persona.quotes.inBook)} (Joué ${freqPct}% du temps ici : ${moveObj.san})`,
-          };
-        }
-      } catch {
-        // Fallback to setup / engine if book move wasn't legal
-      }
+  let r = Math.random() * totalWeight;
+  let chosen = weighted[0];
+  for (const item of weighted) {
+    r -= item.weight;
+    if (r <= 0) {
+      chosen = item;
+      break;
     }
   }
 
-  // 2. Uniform-depth Multi-PV evaluation (12 candidates)
-  const candidates = analyzeMultiPV(fen, 2, 12);
+  const probeChess = new Chess(fen);
+  try {
+    const moveObj = probeChess.move(chosen.san);
+    if (moveObj) {
+      const freqPct = Math.round((chosen.cnt / totalCount) * 100);
+      return {
+        san: moveObj.san,
+        uci: `${moveObj.from}${moveObj.to}${moveObj.promotion ?? ""}`,
+        source: "opening_book",
+        engine: "opening_book",
+        bookFrequencyPct: freqPct,
+        commentary: `${pickRandom(persona.quotes.inBook)} (Joué ${freqPct}% du temps ici : ${moveObj.san})`,
+      };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+function getEloCalibration(estimatedElo: number) {
+  if (estimatedElo >= 2000) {
+    return { maxWindowCp: 45, temperature: 13, slipScale: 0.2, slipMaxCp: 130 };
+  }
+  if (estimatedElo >= 1650) {
+    return { maxWindowCp: 75, temperature: 19, slipScale: 0.35, slipMaxCp: 165 };
+  }
+  if (estimatedElo >= 1350) {
+    return { maxWindowCp: 115, temperature: 27, slipScale: 0.5, slipMaxCp: 200 };
+  }
+  if (estimatedElo >= 1050) {
+    return { maxWindowCp: 165, temperature: 36, slipScale: 0.7, slipMaxCp: 240 };
+  }
+  return { maxWindowCp: 225, temperature: 46, slipScale: 0.9, slipMaxCp: 300 };
+}
+
+/**
+ * Tiers 2-4: Selects the Clone's move from pre-evaluated Multi-PV candidates
+ * (powered by Stockfish 19 WASM in the browser, or TS minimax fallback).
+ * Calibrated by real ELO + OpeningSetupDNA + 5-axis StyleVector + BehavioralDna.
+ */
+export function selectCloneMoveFromCandidates(
+  fen: string,
+  candidates: CandidateMoveAnalysis[],
+  style: StyleVector,
+  persona: PersonaConfig,
+  ply: number,
+  estimatedElo: number = 1500,
+  engine: "stockfish19" | "ts_fallback" = "stockfish19"
+): CloneMoveDecision | null {
   if (candidates.length === 0) return null;
 
-  // 3. OpeningSetupDNA fallback (plies 1..20): if the opponent deviated from exact FEN,
-  // strongly prefer safe moves that match the player's signature opening piece-square heatmap!
+  const activeColor = new Chess(fen).turn() as PlayerColor;
+  const dna = style.behavioralDna;
+  const effectiveElo = dna?.measuredElo ?? estimatedElo;
+  const cal = getEloCalibration(effectiveElo);
+
+  // Anti-absurdity guard: if a forced mate-in-1 / forced mate is on the board (and ELO >= 1000), take it!
+  if (effectiveElo >= 1000 && candidates[0].evalActiveCp >= 9300) {
+    const mateMove = candidates[0];
+    return {
+      san: mateMove.san,
+      uci: mateMove.uci,
+      source: "style_engine",
+      engine,
+      candidateInfo: mateMove,
+      commentary: pickRandom(persona.quotes.check),
+    };
+  }
+
+  // Filter out candidates that walk into forced mate when safe moves exist
+  const nonMateCandidates = candidates.filter((c) => c.evalActiveCp > -5000);
+  const safeAll = nonMateCandidates.length > 0 ? nonMateCandidates : candidates;
+
+  // Tier 2: OpeningSetupDNA fallback (plies 1..18) when exact FEN missed.
+  // With Stockfish 19 depth-11 evaluations, enforce a strict tactical safety cap (<= 55cp)
+  // so the Clone builds your signature setup WITHOUT hanging pieces or falling for tactics!
   const setupMap = dna?.openingSetup?.[activeColor];
-  if (ply <= 20 && setupMap && Object.keys(setupMap).length > 0) {
-    const safeSetupMatches = candidates
-      .filter((c) => c.cpLoss <= 95 && (setupMap[c.pieceDestKey] ?? 0) >= 0.25)
+  const setupCpCap = engine === "stockfish19" ? 55 : 95;
+  if (ply <= 18 && setupMap && Object.keys(setupMap).length > 0) {
+    const safeSetupMatches = safeAll
+      .filter((c) => c.cpLoss <= setupCpCap && (setupMap[c.pieceDestKey] ?? 0) >= 0.25)
       .map((c) => {
         const freq = setupMap[c.pieceDestKey] ?? 0;
-        // Blend tactical soundness with player's setup frequency
-        const score = freq * 140 - c.cpLoss * 0.9;
+        const score = freq * 135 - c.cpLoss * 1.1;
         return { candidate: c, freq, score };
       })
       .sort((a, b) => b.score - a.score);
 
-    if (safeSetupMatches.length > 0 && safeSetupMatches[0].score > 10) {
+    if (safeSetupMatches.length > 0 && safeSetupMatches[0].score > 12) {
       const topSetup = safeSetupMatches[0];
       const setupPct = Math.round(topSetup.freq * 100);
       return {
         san: topSetup.candidate.san,
         uci: topSetup.candidate.uci,
         source: "opening_setup",
+        engine,
         setupFrequencyPct: setupPct,
         candidateInfo: topSetup.candidate,
         commentary: `Hors théorie exacte, je construis mon schéma naturel : ${topSetup.candidate.san} (joué dans ${setupPct}% de mes ouvertures).`,
@@ -768,16 +847,16 @@ export function selectCloneMove(
     }
   }
 
-  // 4. Calibrated human-like inaccuracy (only after move 5 / ply 10 so opening stays faithful)
+  // Tier 3: Calibrated human-like inaccuracy (only after move 6 / ply 12, scaled by real ELO)
   const roll = Math.random();
+  const slipProb =
+    (style.blunderRate * 0.4 + style.inaccuracyRate * 0.18) * cal.slipScale;
   const triggersHumanSlip =
-    candidates.length > 2 &&
-    ply > 10 &&
-    roll < style.blunderRate * 0.45 + style.inaccuracyRate * 0.22;
+    safeAll.length > 2 && ply > 12 && roll < slipProb;
 
   if (triggersHumanSlip) {
-    const slipPool = candidates.filter(
-      (c, idx) => idx >= 1 && c.cpLoss >= 35 && c.cpLoss <= 210
+    const slipPool = safeAll.filter(
+      (c, idx) => idx >= 1 && c.cpLoss >= 45 && c.cpLoss <= cal.slipMaxCp
     );
     if (slipPool.length > 0) {
       slipPool.sort((a, b) => {
@@ -796,21 +875,20 @@ export function selectCloneMove(
         san: chosenSlip.san,
         uci: chosenSlip.uci,
         source: "human_imprecision",
+        engine,
         candidateInfo: chosenSlip,
         commentary: pickRandom(persona.quotes.blunderPlayed),
       };
     }
   }
 
-  // 5. Tight, style-steered Multi-PV scoring using StyleVector + BehavioralDna
-  const temperature = Math.max(10, 58 - style.precision * 0.48);
-  const aggBias = (style.aggression - 50) * 0.55;
-  const compBias = (style.complexity - 50) * 0.5;
-  const solBias = (style.solidity - 50) * 0.45;
+  // Tier 4: ELO-calibrated, style-steered Multi-PV selection
+  const viable = safeAll.filter((c) => c.cpLoss <= cal.maxWindowCp);
+  const pool = viable.length > 0 ? viable : safeAll.slice(0, 2);
 
-  // Only allow non-blunder candidates in the style pool (unless all candidates are forced)
-  const viable = candidates.filter((c) => c.cpLoss <= 110);
-  const pool = viable.length > 0 ? viable : candidates.slice(0, 3);
+  const aggBias = (style.aggression - 50) * 0.52;
+  const compBias = (style.complexity - 50) * 0.48;
+  const solBias = (style.solidity - 50) * 0.42;
 
   const weights = pool.map((c) => {
     let styleBonusCp = 0;
@@ -820,29 +898,28 @@ export function selectCloneMove(
     if (c.isTrade) styleBonusCp -= compBias;
     if (c.isCastle || c.isQuiet) styleBonusCp += solBias * 0.45;
 
-    // Rich BehavioralDna tie-breakers
     if (dna) {
       if (c.castleSide === "kingside") {
-        styleBonusCp += (dna.kingsideCastlePct - 45) * 0.65;
+        styleBonusCp += (dna.kingsideCastlePct - 45) * 0.6;
       } else if (c.castleSide === "queenside") {
-        styleBonusCp += (dna.queensideCastlePct - 15) * 1.1;
+        styleBonusCp += (dna.queensideCastlePct - 15) * 1.05;
       }
       if (c.isQueenTrade) {
-        styleBonusCp += (dna.queenTradePct - 40) * 0.85;
+        styleBonusCp += (dna.queenTradePct - 40) * 0.8;
       }
       if (c.isFianchetto && ply <= 20) {
-        styleBonusCp += (dna.fianchettoPct - 25) * 0.7;
+        styleBonusCp += (dna.fianchettoPct - 25) * 0.65;
       }
       if (c.isWingPawnPush && ply <= 30) {
-        styleBonusCp += (dna.wingPawnPushPct - 35) * 0.45;
+        styleBonusCp += (dna.wingPawnPushPct - 35) * 0.4;
       }
       if (ply <= 24 && setupMap && setupMap[c.pieceDestKey]) {
-        styleBonusCp += setupMap[c.pieceDestKey] * 45;
+        styleBonusCp += setupMap[c.pieceDestKey] * 40;
       }
     }
 
     const effectiveScore = -c.cpLoss + styleBonusCp;
-    return Math.exp(effectiveScore / temperature);
+    return Math.exp(effectiveScore / cal.temperature);
   });
 
   const sumWeights = weights.reduce((a, b) => a + b, 0);
@@ -869,7 +946,36 @@ export function selectCloneMove(
     san: chosen.san,
     uci: chosen.uci,
     source: "style_engine",
+    engine,
     candidateInfo: chosen,
     commentary,
   };
+}
+
+/**
+ * Synchronous fallback selector (used in Node tests or non-WASM environments).
+ * In the browser, chess-worker-client.ts runs tryOpeningTrieMove -> Stockfish 19 WASM Multi-PV
+ * -> selectCloneMoveFromCandidates for true 10-12 ply tactical fidelity.
+ */
+export function selectCloneMove(
+  fen: string,
+  style: StyleVector,
+  openingBook: OpeningTrie,
+  persona: PersonaConfig,
+  ply: number,
+  estimatedElo: number = 1500
+): CloneMoveDecision | null {
+  const bookMove = tryOpeningTrieMove(fen, openingBook, persona, ply);
+  if (bookMove) return bookMove;
+
+  const candidates = analyzeMultiPV(fen, 2, 12);
+  return selectCloneMoveFromCandidates(
+    fen,
+    candidates,
+    style,
+    persona,
+    ply,
+    estimatedElo,
+    "ts_fallback"
+  );
 }

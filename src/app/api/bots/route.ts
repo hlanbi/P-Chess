@@ -138,7 +138,7 @@ export async function POST() {
     const rawGames = await prisma.game.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      take: 150,
+      take: 200,
     });
 
     if (rawGames.length < 1) {

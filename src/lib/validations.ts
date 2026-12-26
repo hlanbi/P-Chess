@@ -100,7 +100,7 @@ export const externalImportSchema = z.object({
       /^[a-zA-Z0-9_-]+$/,
       "Username may only contain letters, numbers, hyphens, and underscores"
     ),
-  maxGames: z.number().int().min(1).max(80).default(40),
+  maxGames: z.number().int().min(1).max(150).default(60),
   perfType: z.enum(["all", "bullet", "blitz", "rapid", "classical"]).default("all"),
   autoSyncClone: z.boolean().default(true),
   replaceExisting: z.boolean().default(true),
@@ -191,6 +191,7 @@ export const importedCloneDnaSchema = z.object({
         wingPawnPushPct: z.number().min(0).max(100),
         openingFidelityPct: z.number().min(0).max(100),
         styleFidelityPct: z.number().min(0).max(100),
+        measuredElo: z.number().int().min(400).max(3500).optional(),
       })
       .optional(),
   }),

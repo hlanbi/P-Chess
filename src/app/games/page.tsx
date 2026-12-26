@@ -98,7 +98,7 @@ export default function GamesAndImportPage() {
     "lichess"
   );
   const [extUsername, setExtUsername] = useState<string>("");
-  const [extMaxGames, setExtMaxGames] = useState<number>(40);
+  const [extMaxGames, setExtMaxGames] = useState<number>(60);
   const [extPerfType, setExtPerfType] = useState<
     "all" | "bullet" | "blitz" | "rapid"
   >("all");
@@ -786,13 +786,15 @@ export default function GamesAndImportPage() {
                     onChange={(e) => setExtMaxGames(Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-700 bg-arena-950 px-3 py-2 font-mono text-xs font-semibold text-slate-200 focus:border-emerald-600 focus:outline-none"
                   >
-                    <option value={15}>15 {tx("games", "parties")}</option>
-                    <option value={30}>30 {tx("games", "parties")}</option>
-                    <option value={40}>
-                      40 {tx("games (Default)", "parties (Par défaut)")}
+                    <option value={20}>20 {tx("games", "parties")}</option>
+                    <option value={40}>40 {tx("games", "parties")}</option>
+                    <option value={60}>
+                      60 {tx("games (Default)", "parties (Par défaut)")}
                     </option>
-                    <option value={60}>60 {tx("games", "parties")}</option>
-                    <option value={80}>80 {tx("games (Max)", "parties (Max)")}</option>
+                    <option value={100}>100 {tx("games", "parties")}</option>
+                    <option value={150}>
+                      150 {tx("games (Deep Repertoire)", "parties (Répertoire profond)")}
+                    </option>
                   </select>
                 </div>
               </div>

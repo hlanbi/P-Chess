@@ -109,6 +109,7 @@ describe("P-Chess Full Browser E2E Journey (Playwright Chromium)", () => {
     const pageErrors = [];
     const consoleErrors = [];
     const serverErrors = [];
+    let stockfishWasmLoaded = false;
 
     page.on("pageerror", (err) => pageErrors.push(err.message));
     page.on("console", (msg) => {
@@ -117,6 +118,12 @@ describe("P-Chess Full Browser E2E Journey (Playwright Chromium)", () => {
     page.on("response", (res) => {
       if (res.status() >= 500) {
         serverErrors.push(`${res.status()} ${res.url()}`);
+      }
+      if (
+        res.url().includes("stockfish-19-lite-single.wasm") &&
+        res.status() === 200
+      ) {
+        stockfishWasmLoaded = true;
       }
     });
 
@@ -195,6 +202,11 @@ describe("P-Chess Full Browser E2E Journey (Playwright Chromium)", () => {
 
     await context.close();
 
+    assert.equal(
+      stockfishWasmLoaded,
+      true,
+      "Expected Stockfish 19 Lite WASM binary to load cleanly in Chromium"
+    );
     assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join("; ")}`);
     assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join("; ")}`);
     assert.deepEqual(serverErrors, [], `Unexpected 5xx responses: ${serverErrors.join("; ")}`);
