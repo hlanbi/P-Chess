@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
-import type { Square } from "chess.js";
 import { useSession } from "@/components/SessionProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { BlunderTrainerPanel } from "@/components/BlunderTrainerPanel";
@@ -169,17 +169,49 @@ export default function GamesAndImportPage() {
     [games, selectedGameId]
   );
 
-  const currentReplayFen = useMemo(() => {
-    if (!selectedGame || replayPly <= 0) return INITIAL_FEN;
-    const idx = Math.min(replayPly - 1, selectedGame.moveMetrics.length - 1);
-    return selectedGame.moveMetrics[idx]?.fenAfter ?? INITIAL_FEN;
-  }, [replayPly, selectedGame]);
+  // Build full replay timeline even for fast-imported repertoire games (moveMetrics = [])
+  const replaySteps = useMemo(() => {
+    if (!selectedGame) return [];
+    if (selectedGame.moveMetrics.length > 0) {
+      return selectedGame.moveMetrics.map((m) => ({
+        ply: m.ply,
+        moveNumber: m.moveNumber,
+        color: m.color,
+        san: m.san,
+        fenAfter: m.fenAfter,
+        telemetry: m,
+      }));
+    }
+    const probe = new Chess();
+    try {
+      probe.loadPgn(selectedGame.pgn);
+    } catch {
+      return [];
+    }
+    const history = probe.history({ verbose: true });
+    const replay = new Chess();
+    return history.map((mv, idx) => {
+      replay.move(mv.san);
+      return {
+        ply: idx + 1,
+        moveNumber: Math.ceil((idx + 1) / 2),
+        color: mv.color as PlayerColor,
+        san: mv.san,
+        fenAfter: replay.fen(),
+        telemetry: null as MoveTelemetry | null,
+      };
+    });
+  }, [selectedGame]);
 
-  const currentReplayMove = useMemo(() => {
-    if (!selectedGame || replayPly <= 0) return null;
-    const idx = Math.min(replayPly - 1, selectedGame.moveMetrics.length - 1);
-    return selectedGame.moveMetrics[idx] ?? null;
-  }, [replayPly, selectedGame]);
+  const effectiveReplayPly = Math.min(replayPly, replaySteps.length);
+
+  const currentReplayStep = useMemo(() => {
+    if (effectiveReplayPly <= 0 || replaySteps.length === 0) return null;
+    return replaySteps[effectiveReplayPly - 1] ?? null;
+  }, [effectiveReplayPly, replaySteps]);
+
+  const currentReplayFen = currentReplayStep?.fenAfter ?? INITIAL_FEN;
+  const currentReplayMove = currentReplayStep?.telemetry ?? null;
 
   const currentReplayComparison = useMemo(() => {
     if (!currentReplayMove) return null;
@@ -211,7 +243,7 @@ export default function GamesAndImportPage() {
   }, [currentReplayComparison]);
 
   useEffect(() => {
-    if (!selectedGame || selectedGame.moveMetrics.length === 0) return;
+    if (!selectedGame || replaySteps.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -222,17 +254,15 @@ export default function GamesAndImportPage() {
       }
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setReplayPly((p) => Math.max(0, p - 1));
+        setReplayPly((p) => Math.max(0, Math.min(replaySteps.length, p) - 1));
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        setReplayPly((p) =>
-          Math.min(selectedGame.moveMetrics.length, p + 1)
-        );
+        setReplayPly((p) => Math.min(replaySteps.length, p + 1));
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedGame]);
+  }, [replaySteps.length, selectedGame]);
 
   const globalStats = useMemo(() => {
     if (games.length === 0) {
@@ -672,12 +702,18 @@ export default function GamesAndImportPage() {
                 </span>
               </div>
               <p className="mt-1 font-mono text-xs text-slate-400">
-                {tx("Estimated ELO:", "ELO estimé :")} ~
-                {syncedBotResult.estimatedElo} •{" "}
+                {tx("Rating:", "ELO :")} {syncedBotResult.estimatedElo} •{" "}
                 {tx(
-                  `Based on ${syncedBotResult.gamesAnalyzed} analyzed game(s)`,
-                  `Basé sur ${syncedBotResult.gamesAnalyzed} partie(s) analysée(s)`
+                  `${syncedBotResult.gamesAnalyzed} game(s)`,
+                  `${syncedBotResult.gamesAnalyzed} partie(s)`
                 )}
+                {typeof syncedBotResult.whiteGamesCount === "number" &&
+                typeof syncedBotResult.blackGamesCount === "number"
+                  ? ` (${syncedBotResult.whiteGamesCount}W / ${syncedBotResult.blackGamesCount}B)`
+                  : ""}
+                {typeof syncedBotResult.openingFidelityPct === "number"
+                  ? ` • ${tx("LOO Match:", "Fidélité LOO :")} ${syncedBotResult.openingFidelityPct}%`
+                  : ""}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1090,7 +1126,11 @@ export default function GamesAndImportPage() {
                   key={g.id}
                   onClick={() => {
                     setSelectedGameId(g.id);
-                    setReplayPly(g.moveMetrics.length);
+                    setReplayPly(
+                      g.moveMetrics.length > 0
+                        ? g.moveMetrics.length
+                        : g.movesCount * 2
+                    );
                   }}
                   className={`cursor-pointer rounded-xl border p-4 transition-colors ${
                     isSelected
@@ -1220,20 +1260,20 @@ export default function GamesAndImportPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReplayPly((p) => Math.max(0, p - 1))}
+                    onClick={() =>
+                      setReplayPly((p) => Math.max(0, Math.min(replaySteps.length, p) - 1))
+                    }
                     className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                   >
                     &lt;
                   </button>
                   <span className="px-2.5 font-bold text-slate-200">
-                    {replayPly} / {selectedGame.moveMetrics.length}
+                    {effectiveReplayPly} / {replaySteps.length}
                   </span>
                   <button
                     type="button"
                     onClick={() =>
-                      setReplayPly((p) =>
-                        Math.min(selectedGame.moveMetrics.length, p + 1)
-                      )
+                      setReplayPly((p) => Math.min(replaySteps.length, p + 1))
                     }
                     className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                   >
@@ -1241,9 +1281,7 @@ export default function GamesAndImportPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setReplayPly(selectedGame.moveMetrics.length)
-                    }
+                    onClick={() => setReplayPly(replaySteps.length)}
                     className="rounded px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                   >
                     &gt;|
@@ -1304,15 +1342,36 @@ export default function GamesAndImportPage() {
                         )}
                       </div>
                     </div>
+                  ) : currentReplayStep ? (
+                    <div className="mb-3 rounded-lg border border-slate-800 bg-arena-950 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-white font-mono">
+                          {tx("Move", "Coup")} {currentReplayStep.moveNumber}
+                          {currentReplayStep.color === "w" ? "." : "..."}{" "}
+                          {currentReplayStep.san}
+                        </span>
+                        <span className="rounded border border-slate-700 bg-arena-900 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                          {tx("Repertoire PGN", "PGN Répertoire")}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {tx(
+                          "Fast-imported for your OpeningTrie & Setup DNA (deep engine telemetry is computed on your 8 most recent games).",
+                          "Import rapide pour ton OpeningTrie & Setup DNA (la télémétrie profonde est calculée sur les 8 parties les plus récentes)."
+                        )}
+                      </p>
+                    </div>
                   ) : null}
 
                   <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
-                    {selectedGame.moveMetrics.map((m, i) => {
-                      const active = replayPly === i + 1;
-                      const b = BADGE_MAP[m.classification];
+                    {replaySteps.map((step, i) => {
+                      const active = effectiveReplayPly === i + 1;
+                      const b = step.telemetry
+                        ? BADGE_MAP[step.telemetry.classification]
+                        : null;
                       return (
                         <button
-                          key={m.ply}
+                          key={step.ply}
                           type="button"
                           onClick={() => setReplayPly(i + 1)}
                           className={`w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
@@ -1322,14 +1381,21 @@ export default function GamesAndImportPage() {
                           }`}
                         >
                           <span className="font-mono">
-                            {m.moveNumber}
-                            {m.color === "w" ? "." : "..."} <strong>{m.san}</strong>
+                            {step.moveNumber}
+                            {step.color === "w" ? "." : "..."}{" "}
+                            <strong>{step.san}</strong>
                           </span>
-                          <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] ${b.cls}`}
-                          >
-                            {locale === "fr" ? b.fr : b.en}
-                          </span>
+                          {b ? (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] ${b.cls}`}
+                            >
+                              {locale === "fr" ? b.fr : b.en}
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[10px] text-slate-500">
+                              PGN
+                            </span>
+                          )}
                         </button>
                       );
                     })}

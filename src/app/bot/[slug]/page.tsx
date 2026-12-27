@@ -847,7 +847,9 @@ export default function PublicBotChallengePage() {
                 {displayArchetype}
               </span>
               <span className="rounded border border-slate-700 bg-arena-950 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-300">
-                ~{bot.estimatedElo} ELO
+                {bot.styleVector.behavioralDna?.measuredElo
+                  ? `${bot.estimatedElo} ELO`
+                  : `~${bot.estimatedElo} ELO`}
               </span>
             </div>
             <h1 className="mt-2 text-2xl sm:text-3xl font-bold text-white">

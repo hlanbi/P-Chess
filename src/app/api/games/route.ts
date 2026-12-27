@@ -11,6 +11,8 @@ import {
 import { detectOpening } from "@/lib/openings";
 import type { MoveTelemetry } from "@/types/chess";
 
+export const maxDuration = 30;
+
 export async function GET() {
   try {
     const user = await getCurrentSessionUser();

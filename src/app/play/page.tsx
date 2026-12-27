@@ -407,8 +407,14 @@ export default function PlayArenaPage() {
             const result: GameResult = "0-1";
             const reason =
               playerColor === "w"
-                ? "Temps écoulé au cadran ! L'IA remporte la partie au temps."
-                : "Temps écoulé pour l'IA ! Victoire au temps.";
+                ? tx(
+                    "Time expired! The AI wins on the clock.",
+                    "Temps écoulé au cadran ! L'IA remporte la partie au temps."
+                  )
+                : tx(
+                    "AI flagged! You win on time.",
+                    "Temps écoulé pour l'IA ! Victoire au temps."
+                  );
             setGameStatus({ over: true, result, reason });
             runPostGameAnalysisAndSave(
               chess.pgn(),
@@ -428,8 +434,14 @@ export default function PlayArenaPage() {
             const result: GameResult = "1-0";
             const reason =
               playerColor === "b"
-                ? "Temps écoulé au cadran ! L'IA remporte la partie au temps."
-                : "Temps écoulé pour l'IA ! Victoire au temps.";
+                ? tx(
+                    "Time expired! The AI wins on the clock.",
+                    "Temps écoulé au cadran ! L'IA remporte la partie au temps."
+                  )
+                : tx(
+                    "AI flagged! You win on time.",
+                    "Temps écoulé pour l'IA ! Victoire au temps."
+                  );
             setGameStatus({ over: true, result, reason });
             runPostGameAnalysisAndSave(
               chess.pgn(),
@@ -451,6 +463,7 @@ export default function PlayArenaPage() {
     movesSan.length,
     playerColor,
     runPostGameAnalysisAndSave,
+    tx,
   ]);
 
   useEffect(() => {
@@ -571,7 +584,10 @@ export default function PlayArenaPage() {
     setGameStatus({
       over: true,
       result: finalResult,
-      reason: "Partie terminée : Analyse post-partie débloquée !",
+      reason: tx(
+        "Game concluded: Post-game analysis unlocked!",
+        "Partie terminée : Analyse post-partie débloquée !"
+      ),
     });
     await runPostGameAnalysisAndSave(chess.pgn(), finalResult, rawMoves);
   };

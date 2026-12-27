@@ -8,7 +8,12 @@ import { StyleRadarChart } from "@/components/StyleRadarChart";
 import { useLanguage } from "@/components/LanguageProvider";
 import { selectCloneMoveAsync } from "@/lib/chess-worker-client";
 import { importedCloneDnaSchema } from "@/lib/validations";
-import { localizeArchetype, localizeBotName } from "@/lib/i18n";
+import {
+  extractOwnerNameFromBotName,
+  localizeArchetype,
+  localizeBotName,
+  localizeCloneDecisionCommentary,
+} from "@/lib/i18n";
 import type {
   OpeningTrie,
   PersonaConfig,
@@ -261,7 +266,12 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
       setDuelFen(duelChess.fen());
       setLastMove(null);
       setDuelLogs([]);
-      setDuelStatus(`Adversaire sélectionné : ${found.botName} (~${found.estimatedElo} ELO).`);
+      setDuelStatus(
+        tx(
+          `Opponent selected: ${localizeBotName(found.botName, "en")} (~${found.estimatedElo} ELO).`,
+          `Adversaire sélectionné : ${found.botName} (~${found.estimatedElo} ELO).`
+        )
+      );
     }
   };
 
@@ -278,7 +288,10 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
       const res = await fetch(`/api/bots/${encodeURIComponent(cleaned)}`);
       const data = await res.json();
       if (!res.ok || !data.bot) {
-        setSlugError(data.error || "Clone introuvable pour ce slug.");
+        setSlugError(
+          data.error ||
+            tx("Clone not found for this slug.", "Clone introuvable pour ce slug.")
+        );
       } else {
         const b = data.bot;
         const loaded: DuelCompetitorProfile = {
@@ -299,11 +312,19 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
         setLastMove(null);
         setDuelLogs([]);
         setDuelStatus(
-          `Clone adverse chargé : ${loaded.botName} (~${loaded.estimatedElo} ELO).`
+          tx(
+            `Opponent Clone loaded: ${localizeBotName(loaded.botName, "en")} (~${loaded.estimatedElo} ELO).`,
+            `Clone adverse chargé : ${loaded.botName} (~${loaded.estimatedElo} ELO).`
+          )
         );
       }
     } catch {
-      setSlugError("Erreur réseau lors du chargement du clone adverse.");
+      setSlugError(
+        tx(
+          "Network error while loading the opponent Clone.",
+          "Erreur réseau lors du chargement du clone adverse."
+        )
+      );
     } finally {
       setLoadingSlug(false);
     }
@@ -322,7 +343,9 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
     if (!file) return;
 
     if (file.size > 512 * 1024) {
-      setSlugError("Fichier ADN trop volumineux (max 512 Ko).");
+      setSlugError(
+        tx("DNA file is too large (max 512 KB).", "Fichier ADN trop volumineux (max 512 Ko).")
+      );
       return;
     }
 
@@ -333,7 +356,10 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
       const parsed = importedCloneDnaSchema.safeParse(rawJson);
       if (!parsed.success) {
         setSlugError(
-          "Format ADN (.json) invalide : vérifie qu'il provient bien d'un export P-Chess."
+          tx(
+            "Invalid DNA (.json) format: make sure it was exported from P-Chess.",
+            "Format ADN (.json) invalide : vérifie qu'il provient bien d'un export P-Chess."
+          )
         );
         return;
       }
@@ -357,10 +383,15 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
       setLastMove(null);
       setDuelLogs([]);
       setDuelStatus(
-        `ADN JSON importé avec succès : ${loaded.botName} (~${loaded.estimatedElo} ELO).`
+        tx(
+          `JSON DNA imported: ${localizeBotName(loaded.botName, "en")} (~${loaded.estimatedElo} ELO).`,
+          `ADN JSON importé avec succès : ${loaded.botName} (~${loaded.estimatedElo} ELO).`
+        )
       );
     } catch {
-      setSlugError("Impossible de lire ce fichier JSON.");
+      setSlugError(
+        tx("Unable to read this JSON file.", "Impossible de lire ce fichier JSON.")
+      );
     }
   };
 
@@ -435,14 +466,20 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
                   ? "Stockfish 19"
                   : "StyleVector";
 
+        const displayBotName = localizeBotName(activeBot.botName, locale);
         const entry: DuelLogEntry = {
           ply,
           moveNumber: Math.ceil(ply / 2),
           color: turnColor,
-          botName: activeBot.botName,
+          botName: displayBotName,
           san: moveObj.san,
           source: sourceLabel,
-          commentary: decision.commentary,
+          commentary: localizeCloneDecisionCommentary(
+            decision,
+            extractOwnerNameFromBotName(activeBot.botName),
+            activeBot.styleVector,
+            locale
+          ),
         };
 
         setDuelLogs((prev) => [entry, ...prev.slice(0, 29)]);
@@ -450,21 +487,29 @@ export function CloneDuelArena({ userBot }: CloneDuelArenaProps) {
         if (duelChess.isCheckmate()) {
           setIsAutoPlaying(false);
           setDuelStatus(
-            `Échec et mat au coup ${Math.ceil(ply / 2)} ! Victoire de ${activeBot.botName}.`
+            tx(
+              `Checkmate on move ${Math.ceil(ply / 2)}! ${displayBotName} wins.`,
+              `Échec et mat au coup ${Math.ceil(ply / 2)} ! Victoire de ${displayBotName}.`
+            )
           );
         } else if (duelChess.isDraw() || ply >= 120) {
           setIsAutoPlaying(false);
-          setDuelStatus("Match nul entre les deux clones !");
+          setDuelStatus(
+            tx("Draw between both Clones!", "Match nul entre les deux clones !")
+          );
         } else {
           setDuelStatus(
-            `${activeBot.botName} joue ${moveObj.san} (${sourceLabel})`
+            tx(
+              `${displayBotName} plays ${moveObj.san} (${sourceLabel})`,
+              `${displayBotName} joue ${moveObj.san} (${sourceLabel})`
+            )
           );
         }
       }
     } finally {
       setStepComputing(false);
     }
-  }, [duelChess, opponentBot, stepComputing, tx, userBot, userBotColor]);
+  }, [duelChess, locale, opponentBot, stepComputing, tx, userBot, userBotColor]);
 
   useEffect(() => {
     if (!isAutoPlaying) return;

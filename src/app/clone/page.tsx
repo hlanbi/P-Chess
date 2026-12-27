@@ -734,8 +734,8 @@ export default function CloneLabPage() {
                     bot.styleVector.behavioralDna.blackGamesCount < 5) && (
                     <p className="text-[11px] text-amber-300/90">
                       {tx(
-                        "Tip: Import 40–80 games from Lichess or Chess.com on Games & Import for deep opening coverage with both White and Black.",
-                        "Conseil : Importe 40 à 80 parties depuis Lichess ou Chess.com sur Parties & Import pour une couverture fidèle avec les Blancs et les Noirs."
+                        "Tip: Import 40–150 games from Lichess or Chess.com on Games & Import for deep opening coverage with both White and Black.",
+                        "Conseil : Importe 40 à 150 parties depuis Lichess ou Chess.com sur Parties & Import pour une couverture fidèle avec les Blancs et les Noirs."
                       )}
                     </p>
                   )}

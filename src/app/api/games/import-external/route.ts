@@ -14,6 +14,8 @@ import { detectOpening } from "@/lib/openings";
 import { buildBotProfileFromGames, GameInputForClone } from "@/lib/clone-engine";
 import type { PlayerColor } from "@/types/chess";
 
+export const maxDuration = 60;
+
 const USER_AGENT = "P-Chess/2.0 (StyleCloningEngine; +https://pchess-six.vercel.app)";
 const CHESSCOM_ARCHIVE_REGEX =
   /^https:\/\/api\.chess\.com\/pub\/player\/[a-z0-9_-]+\/games\/\d{4}\/\d{2}$/i;
