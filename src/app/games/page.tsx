@@ -569,7 +569,7 @@ export default function GamesAndImportPage() {
             </div>
           </div>
 
-          {games.length >= 3 && (
+          {games.length >= 1 && (
             <Link
               href="/clone"
               className="rounded-md bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"

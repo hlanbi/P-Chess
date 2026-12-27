@@ -141,7 +141,7 @@ export function PostGameReportPanel({
           >
             {tx("Export PGN (.pgn)", "Exporter PGN (.pgn)")}
           </button>
-          {gamesCount >= 3 && (
+          {gamesCount >= 1 && (
             <Link
               href="/clone"
               className="rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"

@@ -468,15 +468,20 @@ export default function CloneLabPage() {
             )}
           </h2>
           <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-            {gamesCount >= 3
+            {gamesCount >= 20
               ? tx(
-                  `You have ${gamesCount} recorded games. Click "Generate my AI Clone now" to compute your 5-axis StyleVector, opening tree, and archetype.`,
-                  `Tu as ${gamesCount} parties enregistrées. Clique sur « Générer mon Clone IA maintenant » pour calculer ton StyleVector à 5 axes, ton arbre d'ouvertures et ton archétype.`
+                  `You have ${gamesCount} recorded games. Click "Generate my AI Clone now" to compute your OpeningTrie, OpeningSetupDNA, real ELO, and 5-axis StyleVector powered by Stockfish 19.`,
+                  `Tu as ${gamesCount} parties enregistrées. Clique sur « Générer mon Clone IA maintenant » pour calculer ton OpeningTrie, ton OpeningSetupDNA, ton vrai ELO et ton StyleVector à 5 axes avec Stockfish 19.`
                 )
-              : tx(
-                  `You currently have ${gamesCount} game(s). We recommend at least 3 games (played in the Arena or imported in 1 click on Games & Import) for faithful style cloning.`,
-                  `Tu as actuellement ${gamesCount} partie(s). Nous recommandons au moins 3 parties (jouées contre l'IA ou importées en 1 clic sur la page Parties & Import) pour un clonage fidèle.`
-                )}
+              : gamesCount >= 1
+                ? tx(
+                    `You have ${gamesCount} game(s) ready. You can generate a Clone right now, or import 40–150 games from Lichess or Chess.com on Games & Import for faithful opening coverage with both White and Black.`,
+                    `Tu as ${gamesCount} partie(s) prête(s). Tu peux générer ton Clone dès maintenant, ou importer 40 à 150 parties depuis Lichess ou Chess.com sur Parties & Import pour une couverture fidèle avec les Blancs et les Noirs.`
+                  )
+                : tx(
+                    `You currently have 0 games. Import 40–150 of your Lichess or Chess.com games in 1 click on Games & Import (or play a game in AI Arena) to build your AI Clone.`,
+                    `Tu as actuellement 0 partie. Importe 40 à 150 de tes parties Lichess ou Chess.com en 1 clic sur Parties & Import (ou joue dans l'Arène IA) pour créer ton Clone IA.`
+                  )}
           </p>
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">

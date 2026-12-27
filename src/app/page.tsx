@@ -7,7 +7,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { StyleRadarChart } from "@/components/StyleRadarChart";
 import type { StyleVector } from "@/types/chess";
 
-const MIN_GAMES_FOR_CLONE = 3;
+const RECOMMENDED_GAMES_FOR_CLONE = 40;
 
 const DEMO_PROFILES: Array<{
   id: string;
@@ -83,9 +83,17 @@ export default function HomePage() {
   const gamesCount = user?.gamesCount ?? 0;
   const progressPct = Math.min(
     100,
-    Math.round((gamesCount / MIN_GAMES_FOR_CLONE) * 100)
+    Math.round((gamesCount / RECOMMENDED_GAMES_FOR_CLONE) * 100)
   );
-  const canGenerateClone = gamesCount >= MIN_GAMES_FOR_CLONE;
+  const canGenerateClone = gamesCount >= 1;
+  const fidelityTier =
+    gamesCount >= 40
+      ? tx("High fidelity repertoire", "Répertoire haute fidélité")
+      : gamesCount >= 15
+        ? tx("Solid repertoire", "Répertoire solide")
+        : gamesCount >= 1
+          ? tx("Ready (import 40+ for best fidelity)", "Prêt (importe 40+ parties pour une fidélité optimale)")
+          : tx("Import Chess.com / Lichess games to begin", "Importe tes parties Chess.com / Lichess pour démarrer");
   const demoName = locale === "fr" ? activeDemo.nameFr : activeDemo.nameEn;
   const demoQuote = locale === "fr" ? activeDemo.quoteFr : activeDemo.quoteEn;
 
@@ -112,32 +120,37 @@ export default function HomePage() {
 
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
               {tx(
-                "Play three games against the engine or import your Chess.com, Lichess, or PGN games. P-Chess extracts your exact opening repertoire (OpeningTrie), 5-axis StyleVector, and human error profile to generate a bot that plays like you.",
-                "Joue trois parties contre l'ordinateur ou importe tes PGN / parties Lichess et Chess.com. P-Chess extrait ton arbre d'ouvertures exact (OpeningTrie), ton vecteur comportemental sur 5 axes (StyleVector) et ton taux d'erreurs humaines pour générer un bot qui joue comme toi."
+                "Import 40 to 150 of your Chess.com, Lichess, or PGN games (or play directly in the AI Arena). Powered by Stockfish 19 WASM in the browser, P-Chess extracts your OpeningTrie, OpeningSetupDNA, real ELO, and 5-axis StyleVector to build a bot that plays like you.",
+                "Importe 40 à 150 de tes parties Chess.com, Lichess ou PGN (ou joue directement dans l'Arène IA). Propulsé par Stockfish 19 WASM dans le navigateur, P-Chess extrait ton OpeningTrie, ton OpeningSetupDNA, ton vrai ELO et ton StyleVector sur 5 axes pour créer un bot qui joue comme toi."
               )}
             </p>
 
             {/* Single Primary CTA */}
             <div className="pt-1 flex flex-wrap items-center gap-4">
               <Link
-                href={canGenerateClone ? "/clone" : "/play"}
+                href={canGenerateClone ? "/clone" : "/games"}
                 className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400"
               >
                 {canGenerateClone
                   ? tx("Open my AI Clone →", "Ouvrir mon Clone IA →")
                   : tx(
-                      "Play a calibration game →",
-                      "Jouer une partie de calibration →"
+                      "Import Chess.com / Lichess games →",
+                      "Importer mes parties Chess.com / Lichess →"
                     )}
               </Link>
               <Link
-                href="/games"
+                href={canGenerateClone ? "/games" : "/play"}
                 className="text-xs font-semibold text-slate-300 underline underline-offset-4 hover:text-white"
               >
-                {tx(
-                  `Or import Lichess / Chess.com / PGN games (${gamesCount}/${MIN_GAMES_FOR_CLONE} games ready)`,
-                  `Ou importer des PGN / parties Lichess (${gamesCount}/${MIN_GAMES_FOR_CLONE} parties prêtes)`
-                )}
+                {canGenerateClone
+                  ? tx(
+                      `Import more games (${gamesCount} stored)`,
+                      `Importer plus de parties (${gamesCount} enregistrées)`
+                    )
+                  : tx(
+                      "Or play a live game in AI Arena",
+                      "Ou jouer une partie dans l'Arène IA"
+                    )}
               </Link>
             </div>
 
@@ -148,13 +161,13 @@ export default function HomePage() {
                   {loading
                     ? tx("Loading session...", "Chargement de la session...")
                     : tx(
-                        `${user?.displayName ?? "Guest"}'s Calibration`,
-                        `Calibration de ${user?.displayName ?? "Invité"}`
+                        `${user?.displayName ?? "Guest"}'s Repertoire Depth`,
+                        `Profondeur du répertoire de ${user?.displayName ?? "Invité"}`
                       )}
                 </span>
                 <span className="font-mono text-emerald-400">
-                  {gamesCount} / {MIN_GAMES_FOR_CLONE}{" "}
-                  {tx("games minimum", "parties minimum")}
+                  {gamesCount} / {RECOMMENDED_GAMES_FOR_CLONE}+{" "}
+                  {tx("games target", "parties cibles")}
                 </span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded bg-slate-800">
@@ -164,10 +177,7 @@ export default function HomePage() {
                 />
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>
-                  {tx("Current confidence:", "Confiance actuelle :")}{" "}
-                  {Math.min(98, gamesCount * 20)}%
-                </span>
+                <span>{fidelityTier}</span>
                 {user?.botSlug && (
                   <Link
                     href={`/bot/${user.botSlug}`}

@@ -145,7 +145,7 @@ export async function POST() {
       return NextResponse.json(
         {
           error:
-            "Play or import at least 1 to 3 games before generating your AI Clone.",
+            "Import your Lichess/Chess.com games or play at least 1 game before generating your AI Clone.",
         },
         { status: 400 }
       );
