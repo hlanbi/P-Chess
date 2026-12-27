@@ -120,8 +120,8 @@ export default function HomePage() {
 
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
               {tx(
-                "Import 40 to 150 of your Chess.com, Lichess, or PGN games (or play directly in the AI Arena). Powered by Stockfish 19 WASM in the browser, P-Chess extracts your OpeningTrie, OpeningSetupDNA, real ELO, and 5-axis StyleVector to build a bot that plays like you.",
-                "Importe 40 à 150 de tes parties Chess.com, Lichess ou PGN (ou joue directement dans l'Arène IA). Propulsé par Stockfish 19 WASM dans le navigateur, P-Chess extrait ton OpeningTrie, ton OpeningSetupDNA, ton vrai ELO et ton StyleVector sur 5 axes pour créer un bot qui joue comme toi."
+                "Import 40 to 150 of your Chess.com, Lichess, or PGN games (or play directly in the AI Arena). Running Stockfish 19 WASM in the browser, P-Chess extracts your OpeningTrie, OpeningSetupDNA, real ELO, and 5-axis StyleVector to build a bot that plays like you.",
+                "Importe 40 à 150 de tes parties Chess.com, Lichess ou PGN (ou joue directement dans l'Arène IA). Avec Stockfish 19 WASM dans le navigateur, P-Chess extrait ton OpeningTrie, ton OpeningSetupDNA, ton vrai ELO et ton StyleVector sur 5 axes pour créer un bot qui joue comme toi."
               )}
             </p>
 
