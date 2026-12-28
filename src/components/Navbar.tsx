@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/components/SessionProvider";
@@ -167,9 +168,14 @@ export function Navbar() {
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500 text-lg font-bold text-slate-950">
-                ♞
-              </div>
+              <Image
+                src="/logo.png"
+                alt="P-Chess logo"
+                width={36}
+                height={36}
+                priority
+                className="h-9 w-9 rounded-lg border border-slate-700/80 object-cover"
+              />
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-base font-bold tracking-tight text-white">

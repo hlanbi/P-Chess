@@ -25,6 +25,18 @@ export const metadata: Metadata = {
   title: "P-Chess: Clone Your Chess Playing Style & Challenge Friends",
   description:
     "Play against AI, model your chess behavioral DNA (openings, aggression, precision), and generate a shareable AI Clone.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/favicon-96x96.png", sizes: "96x96", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-touch-icon.png",
+  },
+  manifest: "/site.webmanifest",
+  appleWebApp: {
+    title: "P-Chess",
+  },
   openGraph: {
     title: "P-Chess: Clone Your Chess Playing Style & Challenge Friends",
     description:

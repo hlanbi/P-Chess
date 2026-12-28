@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="public/logo.png" alt="P-Chess Logo" width="88" height="88" />
+
 # P-CHESS
 
 ### Clone Your Chess Playing Style. Share Your AI Double.
