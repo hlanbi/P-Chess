@@ -3,6 +3,14 @@ import { Chess } from "chess.js";
 import { prisma } from "@/lib/db";
 import { getCurrentSessionUser } from "@/lib/session";
 import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  assertSameOrigin,
+  logSecurityEvent,
+  MAX_GAMES_PER_USER,
+  PRIVATE_NO_STORE_HEADERS,
+  rateLimitExceededResponse,
+  safeJsonParse,
+} from "@/lib/security";
 import { createGameSchema } from "@/lib/validations";
 import {
   analyzeSingleMoveTelemetry,
@@ -17,7 +25,10 @@ export async function GET() {
   try {
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ games: [] });
+      return NextResponse.json(
+        { games: [] },
+        { headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
     const rawGames = await prisma.game.findMany({
@@ -35,36 +46,54 @@ export async function GET() {
       aiLevel: g.aiLevel,
       openingName: g.openingName,
       movesCount: g.movesCount,
-      summaryStats: JSON.parse(g.summaryStats || "{}"),
-      moveMetrics: JSON.parse(g.moveMetrics || "[]"),
+      summaryStats: safeJsonParse(g.summaryStats, {}),
+      moveMetrics: safeJsonParse(g.moveMetrics, []),
       createdAt: g.createdAt,
     }));
 
-    return NextResponse.json({ games });
+    return NextResponse.json({ games }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (error) {
     console.error("[GET /api/games] Error:", error);
     return NextResponse.json(
       { error: "Failed to fetch games." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await getCurrentSessionUser();
     if (!user) {
       return NextResponse.json(
         { error: "Invalid session. Please reload the page." },
-        { status: 401 }
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
     const rl = checkRateLimit(`games_post:${user.id}`, 30, 60_000);
     if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        rl,
+        "Too many games submitted at once. Please wait a moment.",
+        { route: "POST /api/games", userId: user.id }
+      );
+    }
+
+    if (user.gamesCount >= MAX_GAMES_PER_USER) {
+      logSecurityEvent("storage_quota_reached", {
+        route: "POST /api/games",
+        userId: user.id,
+        limit: MAX_GAMES_PER_USER,
+      });
       return NextResponse.json(
-        { error: "Too many games submitted at once. Please wait a moment." },
-        { status: 429 }
+        {
+          error: `Game storage limit reached (${MAX_GAMES_PER_USER} games max per profile). Clear older games to add new ones.`,
+        },
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -145,29 +174,47 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({
-      game: {
-        id: created.id,
-        openingName: created.openingName,
-        movesCount: created.movesCount,
-        result: created.result,
-        summaryStats,
+    return NextResponse.json(
+      {
+        game: {
+          id: created.id,
+          openingName: created.openingName,
+          movesCount: created.movesCount,
+          result: created.result,
+          summaryStats,
+        },
       },
-    });
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("[POST /api/games] Error:", error);
     return NextResponse.json(
       { error: "Unable to save game." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }
 
 export async function DELETE(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+      );
+    }
+
+    const rl = checkRateLimit(`games_delete:${user.id}`, 20, 60_000);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        rl,
+        "Too many delete requests. Please wait a moment.",
+        { route: "DELETE /api/games", userId: user.id }
+      );
     }
 
     const clearAll = req.nextUrl.searchParams.get("all") === "true";
@@ -175,7 +222,14 @@ export async function DELETE(req: NextRequest) {
       const deleted = await prisma.game.deleteMany({
         where: { userId: user.id },
       });
-      return NextResponse.json({ deletedAll: true, count: deleted.count });
+      logSecurityEvent("games_bulk_deleted", {
+        userId: user.id,
+        deletedCount: deleted.count,
+      });
+      return NextResponse.json(
+        { deletedAll: true, count: deleted.count },
+        { headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
     const gameId = req.nextUrl.searchParams.get("id");

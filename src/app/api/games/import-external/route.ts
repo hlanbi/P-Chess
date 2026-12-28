@@ -3,6 +3,14 @@ import { Chess } from "chess.js";
 import { prisma } from "@/lib/db";
 import { getCurrentSessionUser } from "@/lib/session";
 import { checkRateLimit, createSafeSlug } from "@/lib/rate-limit";
+import {
+  assertSameOrigin,
+  MAX_EXTERNAL_PGN_BYTES,
+  MAX_GAMES_PER_USER,
+  PRIVATE_NO_STORE_HEADERS,
+  rateLimitExceededResponse,
+  safeJsonParse,
+} from "@/lib/security";
 import { externalImportSchema } from "@/lib/validations";
 import {
   parseAndAnalyzePgn,
@@ -64,7 +72,15 @@ async function fetchLichessPgns(
     };
   }
 
-  const rawText = await res.text();
+  const contentLength = parseInt(res.headers.get("content-length") || "0", 10);
+  if (contentLength > MAX_EXTERNAL_PGN_BYTES) {
+    return {
+      pgns: [],
+      error: "Lichess response exceeded the safe size limit.",
+    };
+  }
+
+  const rawText = (await res.text()).slice(0, MAX_EXTERNAL_PGN_BYTES);
   const pgns = splitMultiPgn(rawText, maxGames);
   return { pgns };
 }
@@ -162,21 +178,23 @@ async function fetchChessComPgns(
 
 export async function POST(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await getCurrentSessionUser();
     if (!user) {
       return NextResponse.json(
         { error: "Invalid session. Please reload the page." },
-        { status: 401 }
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
     const rl = checkRateLimit(`ext_import:${user.id}`, 10, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        {
-          error: "Too many automatic imports. Please wait a few seconds.",
-        },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        "Too many automatic imports. Please wait a few seconds.",
+        { route: "POST /api/games/import-external", userId: user.id }
       );
     }
 
@@ -311,7 +329,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (rowsToInsert.length > 0) {
-      await prisma.game.createMany({ data: rowsToInsert });
+      const remainingSlots = Math.max(
+        0,
+        MAX_GAMES_PER_USER - existingGames.length
+      );
+      const boundedRows = rowsToInsert.slice(0, remainingSlots);
+      importedCount = boundedRows.length;
+      if (boundedRows.length > 0) {
+        await prisma.game.createMany({ data: boundedRows });
+      }
     }
 
     // Automatically synchronize the user's Clone Bot if requested and at least 1 game is stored
@@ -338,8 +364,8 @@ export async function POST(req: NextRequest) {
         playerColor: (g.playerColor === "b" ? "b" : "w") as PlayerColor,
         result: g.result,
         openingName: g.openingName,
-        moveMetrics: JSON.parse(g.moveMetrics || "[]"),
-        summaryStats: JSON.parse(g.summaryStats || "{}"),
+        moveMetrics: safeJsonParse(g.moveMetrics, []),
+        summaryStats: safeJsonParse(g.summaryStats, {} as GameInputForClone["summaryStats"]),
       }));
 
       const displayLabel =
@@ -397,17 +423,20 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    return NextResponse.json({
-      platform,
-      username,
-      importedCount,
-      deepAnalyzedCount,
-      skippedDuplicates,
-      replacedPrevious: replaceExisting,
-      totalGames: allUserGames.length,
-      cloneSynced,
-      bot: botInfo,
-    });
+    return NextResponse.json(
+      {
+        platform,
+        username,
+        importedCount,
+        deepAnalyzedCount,
+        skippedDuplicates,
+        replacedPrevious: replaceExisting,
+        totalGames: allUserGames.length,
+        cloneSynced,
+        bot: botInfo,
+      },
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("[POST /api/games/import-external] Error:", error);
     return NextResponse.json(
@@ -415,7 +444,7 @@ export async function POST(req: NextRequest) {
         error:
           "Unable to reach the external platform or analyze the imported games.",
       },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }

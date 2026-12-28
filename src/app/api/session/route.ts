@@ -8,8 +8,15 @@ import {
   hashPassword,
   signSessionToken,
   verifyPassword,
+  verifyPasswordConstantTime,
 } from "@/lib/session";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  assertSameOrigin,
+  logSecurityEvent,
+  PRIVATE_NO_STORE_HEADERS,
+  rateLimitExceededResponse,
+} from "@/lib/security";
 import { loginActionSchema, updateProfileSchema } from "@/lib/validations";
 import type { SessionUserDTO } from "@/types/chess";
 
@@ -17,15 +24,19 @@ export async function GET(req: NextRequest) {
   try {
     const existing = await getCurrentSessionUser();
     if (existing) {
-      return NextResponse.json({ user: existing });
+      return NextResponse.json(
+        { user: existing },
+        { headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
     const ip = getClientIp(req);
-    const rl = checkRateLimit(`session_get_create:${ip}`, 15, 60_000);
+    const rl = checkRateLimit(`session_get_create:${ip}`, 10, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: "Too many session requests. Please wait a minute." },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        "Too many session requests. Please wait a minute.",
+        { route: "GET /api/session", ip }
       );
     }
 
@@ -41,26 +52,33 @@ export async function GET(req: NextRequest) {
     };
 
     const token = signSessionToken(guest.id, guest.passwordHash);
-    const response = NextResponse.json({ user: dto });
+    const response = NextResponse.json(
+      { user: dto },
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
     response.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
     return response;
   } catch (error) {
     console.error("[GET /api/session] Error:", error);
     return NextResponse.json(
       { error: "Unable to initialize session." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }
 
 export async function PATCH(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const ip = getClientIp(req);
     const rl = checkRateLimit(`session_patch:${ip}`, 20, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: "Too many requests. Please try again shortly." },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        "Too many requests. Please try again shortly.",
+        { route: "PATCH /api/session", ip }
       );
     }
 
@@ -100,12 +118,16 @@ export async function PATCH(req: NextRequest) {
         !currentPassword ||
         !verifyPassword(currentPassword, dbUser.passwordHash)
       ) {
+        logSecurityEvent("auth_password_change_denied", {
+          userId: currentUser.id,
+          ip,
+        });
         return NextResponse.json(
           {
             error:
               "Current password is required and must be valid to change your username or password.",
           },
-          { status: 403 }
+          { status: 403, headers: PRIVATE_NO_STORE_HEADERS }
         );
       }
     }
@@ -164,7 +186,10 @@ export async function PATCH(req: NextRequest) {
       botSlug: updated.botProfile?.slug ?? null,
     };
 
-    const response = NextResponse.json({ user: dto });
+    const response = NextResponse.json(
+      { user: dto },
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
     // Refresh session cookie with updated passwordHash fingerprint
     const freshToken = signSessionToken(updated.id, updated.passwordHash);
     response.cookies.set(
@@ -177,19 +202,23 @@ export async function PATCH(req: NextRequest) {
     console.error("[PATCH /api/session] Error:", error);
     return NextResponse.json(
       { error: "Failed to update profile." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const ip = getClientIp(req);
     const rl = checkRateLimit(`session_post:${ip}`, 10, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: "Too many login attempts. Please wait a minute." },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        "Too many login attempts. Please wait a minute.",
+        { route: "POST /api/session", ip }
       );
     }
 
@@ -228,9 +257,10 @@ export async function POST(req: NextRequest) {
       60_000
     );
     if (!userRl.allowed) {
-      return NextResponse.json(
-        { error: "Too many login attempts for this account. Please wait a minute." },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        userRl,
+        "Too many login attempts for this account. Please wait a minute.",
+        { route: "POST /api/session (user)", ip }
       );
     }
 
@@ -242,14 +272,16 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    if (
-      !user ||
-      !user.passwordHash ||
-      !verifyPassword(password, user.passwordHash)
-    ) {
+    // Constant-time verification even when user does not exist (mitigates CWE-208 timing enumeration)
+    const passwordOk = verifyPasswordConstantTime(password, user?.passwordHash);
+    if (!user || !passwordOk) {
+      logSecurityEvent("auth_login_failed", {
+        ip,
+        usernamePrefix: username.slice(0, 3),
+      });
       return NextResponse.json(
         { error: "Invalid username or password." },
-        { status: 401 }
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -264,20 +296,29 @@ export async function POST(req: NextRequest) {
     };
 
     const token = signSessionToken(user.id, user.passwordHash);
-    const response = NextResponse.json({ user: dto });
+    const response = NextResponse.json(
+      { user: dto },
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
     response.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
     return response;
   } catch (error) {
     console.error("[POST /api/session] Error:", error);
     return NextResponse.json(
       { error: "Authentication error." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ loggedOut: true });
+export async function DELETE(req: NextRequest) {
+  const csrfBlocked = assertSameOrigin(req);
+  if (csrfBlocked) return csrfBlocked;
+
+  const response = NextResponse.json(
+    { loggedOut: true },
+    { headers: PRIVATE_NO_STORE_HEADERS }
+  );
   response.cookies.delete(SESSION_COOKIE_NAME);
   return response;
 }

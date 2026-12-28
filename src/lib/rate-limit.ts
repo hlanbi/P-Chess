@@ -84,10 +84,23 @@ export function clearRateLimitBucketsForTest(): void {
 }
 
 /**
- * Extracts client IP safely. Only trusts X-Forwarded-For when behind a reverse proxy
- * (TRUST_PROXY=1 or VERCEL=1) to prevent trivial header spoofing in direct deployments.
+ * Extracts client IP safely.
+ * Prioritizes authoritative reverse-proxy headers (x-vercel-forwarded-for, x-real-ip)
+ * to prevent trivial X-Forwarded-For spoofing (CWE-348).
  */
 export function getClientIp(req: NextRequest): string {
+  // Authoritative edge header set by Vercel (cannot be spoofed by client)
+  const vercelForwarded = req.headers.get("x-vercel-forwarded-for");
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(",")[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) {
+    return realIp.slice(0, 64);
+  }
+
   const trustProxy =
     process.env.TRUST_PROXY === "1" || Boolean(process.env.VERCEL);
 
@@ -99,14 +112,9 @@ export function getClientIp(req: NextRequest): string {
         .map((s) => s.trim())
         .filter(Boolean);
       if (parts.length > 0) {
-        return parts[0].slice(0, 64);
+        return parts[parts.length - 1].slice(0, 64);
       }
     }
-  }
-
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) {
-    return realIp.slice(0, 64);
   }
 
   return "local";

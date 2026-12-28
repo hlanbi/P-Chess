@@ -8,10 +8,10 @@ const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
-  if (!secret || secret.length < 16) {
+  if (!secret || secret.length < 32) {
     if (process.env.NODE_ENV === "production") {
       throw new Error(
-        "CRITICAL: SESSION_SECRET environment variable must be set in production."
+        "CRITICAL: SESSION_SECRET environment variable must be at least 32 characters in production."
       );
     }
     return "dev-fallback-secret-do-not-use-in-prod-9876543210";
@@ -111,6 +111,20 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   } catch {
     return false;
   }
+}
+
+// Precomputed valid scrypt dummy hash used to equalize login response timing
+// when a username does not exist or has no password set (CWE-208 mitigation).
+const DUMMY_SCRYPT_HASH =
+  "scrypt$0123456789abcdef0123456789abcdef$" + "0".repeat(128);
+
+export function verifyPasswordConstantTime(
+  password: string,
+  storedHash?: string | null
+): boolean {
+  const targetHash = storedHash || DUMMY_SCRYPT_HASH;
+  const matched = verifyPassword(password, targetHash);
+  return Boolean(storedHash) && matched;
 }
 
 export function getSessionCookieOptions() {

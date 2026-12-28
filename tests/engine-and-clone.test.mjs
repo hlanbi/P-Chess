@@ -32,6 +32,7 @@ import {
   checkRateLimit,
   clearRateLimitBucketsForTest,
   createSafeSlug,
+  getClientIp,
   getRateLimitBucketCount,
 } from "../src/lib/rate-limit.ts";
 import {
@@ -39,8 +40,10 @@ import {
   hashPassword,
   signSessionToken,
   verifyPassword,
+  verifyPasswordConstantTime,
   verifySessionToken,
 } from "../src/lib/session.ts";
+import { safeJsonParse } from "../src/lib/security.ts";
 import {
   importedCloneDnaSchema,
   updateBotVisibilitySchema,
@@ -305,6 +308,24 @@ describe("7. Security Hardening (Rate Limiter Cap, Session Fingerprint & Validat
     const hash2 = hashPassword("NewStrongPass456!");
     assert.equal(verifyPassword("StrongPass123!", hash1), true);
     assert.equal(verifyPassword("WrongPass", hash1), false);
+    assert.equal(verifyPasswordConstantTime("StrongPass123!", hash1), true);
+    assert.equal(verifyPasswordConstantTime("WrongPass", hash1), false);
+    assert.equal(verifyPasswordConstantTime("AnyPass", null), false);
+
+    // Authoritative Vercel header must override spoofable x-forwarded-for
+    const fakeReq = {
+      headers: new Headers({
+        "x-forwarded-for": "1.2.3.4, 5.6.7.8",
+        "x-vercel-forwarded-for": "203.0.113.42",
+      }),
+    };
+    assert.equal(getClientIp(fakeReq), "203.0.113.42");
+
+    // safeJsonParse prevents malformed DB JSON from throwing 500
+    assert.deepEqual(safeJsonParse("{bad-json", { fallback: true }), {
+      fallback: true,
+    });
+    assert.deepEqual(safeJsonParse('{"ok":1}', {}), { ok: 1 });
 
     const token1 = signSessionToken("user_abc", hash1);
     const payload1 = verifySessionToken(token1);

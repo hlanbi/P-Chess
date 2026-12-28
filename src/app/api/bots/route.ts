@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentSessionUser } from "@/lib/session";
 import { checkRateLimit, createSafeSlug } from "@/lib/rate-limit";
+import {
+  assertSameOrigin,
+  PRIVATE_NO_STORE_HEADERS,
+  rateLimitExceededResponse,
+  safeJsonParse,
+} from "@/lib/security";
 import { updateBotVisibilitySchema } from "@/lib/validations";
 import { buildBotProfileFromGames, GameInputForClone } from "@/lib/clone-engine";
 import type { PlayerColor } from "@/types/chess";
@@ -38,7 +44,10 @@ export async function GET(req: NextRequest) {
             totalChallenges > 0
               ? Math.round(((botWins + draws * 0.5) / totalChallenges) * 100)
               : null;
-          const persona = JSON.parse(b.personaConfig || "{}");
+          const persona = safeJsonParse<Record<string, unknown>>(
+            b.personaConfig,
+            {}
+          );
 
           return {
             id: b.id,
@@ -46,13 +55,18 @@ export async function GET(req: NextRequest) {
             botName: b.botName,
             ownerDisplayName: b.user.displayName,
             archetype: b.archetype,
-            archetypeSubtitle: persona.archetypeSubtitle ?? "",
-            bio: persona.bio ?? "",
-            traits: Array.isArray(persona.traits) ? persona.traits.slice(0, 4) : [],
+            archetypeSubtitle:
+              typeof persona.archetypeSubtitle === "string"
+                ? persona.archetypeSubtitle
+                : "",
+            bio: typeof persona.bio === "string" ? persona.bio : "",
+            traits: Array.isArray(persona.traits)
+              ? persona.traits.slice(0, 4)
+              : [],
             estimatedElo: b.estimatedElo,
             gamesAnalyzed: b.gamesAnalyzed,
             confidence: b.confidence,
-            styleVector: JSON.parse(b.styleVector),
+            styleVector: safeJsonParse(b.styleVector, {}),
             challengesCount: totalChallenges,
             stats: {
               totalChallenges,
@@ -69,7 +83,10 @@ export async function GET(req: NextRequest) {
 
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ bot: null, gamesCount: 0 });
+      return NextResponse.json(
+        { bot: null, gamesCount: 0 },
+        { headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
     const bot = await prisma.botProfile.findUnique({
@@ -83,55 +100,68 @@ export async function GET(req: NextRequest) {
     });
 
     if (!bot) {
-      return NextResponse.json({ bot: null, gamesCount: user.gamesCount });
+      return NextResponse.json(
+        { bot: null, gamesCount: user.gamesCount },
+        { headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
-    return NextResponse.json({
-      gamesCount: user.gamesCount,
-      bot: {
-        id: bot.id,
-        slug: bot.slug,
-        botName: bot.botName,
-        archetype: bot.archetype,
-        estimatedElo: bot.estimatedElo,
-        gamesAnalyzed: bot.gamesAnalyzed,
-        confidence: bot.confidence,
-        styleVector: JSON.parse(bot.styleVector),
-        openingBook: JSON.parse(bot.openingBook),
-        personaConfig: JSON.parse(bot.personaConfig),
-        isPublic: bot.isPublic,
-        updatedAt: bot.updatedAt,
-        challenges: bot.challenges.map((c) => ({
-          id: c.id,
-          challengerName: c.challengerName,
-          challengerColor: c.challengerColor,
-          result: c.result,
-          movesCount: c.movesCount,
-          createdAt: c.createdAt,
-        })),
+    return NextResponse.json(
+      {
+        gamesCount: user.gamesCount,
+        bot: {
+          id: bot.id,
+          slug: bot.slug,
+          botName: bot.botName,
+          archetype: bot.archetype,
+          estimatedElo: bot.estimatedElo,
+          gamesAnalyzed: bot.gamesAnalyzed,
+          confidence: bot.confidence,
+          styleVector: safeJsonParse(bot.styleVector, {}),
+          openingBook: safeJsonParse(bot.openingBook, {}),
+          personaConfig: safeJsonParse(bot.personaConfig, {}),
+          isPublic: bot.isPublic,
+          updatedAt: bot.updatedAt,
+          challenges: bot.challenges.map((c) => ({
+            id: c.id,
+            challengerName: c.challengerName,
+            challengerColor: c.challengerColor,
+            result: c.result,
+            movesCount: c.movesCount,
+            createdAt: c.createdAt,
+          })),
+        },
       },
-    });
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("[GET /api/bots] Error:", error);
     return NextResponse.json(
       { error: "Failed to load AI Clone." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthenticated" },
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
     const rl = checkRateLimit(`bots_post:${user.id}`, 15, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: "Too many calibration requests. Please wait a few seconds." },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        "Too many calibration requests. Please wait a few seconds.",
+        { route: "POST /api/bots", userId: user.id }
       );
     }
 
@@ -156,8 +186,11 @@ export async function POST() {
       playerColor: (g.playerColor === "b" ? "b" : "w") as PlayerColor,
       result: g.result,
       openingName: g.openingName,
-      moveMetrics: JSON.parse(g.moveMetrics || "[]"),
-      summaryStats: JSON.parse(g.summaryStats || "{}"),
+      moveMetrics: safeJsonParse(g.moveMetrics, []),
+      summaryStats: safeJsonParse(
+        g.summaryStats,
+        {} as GameInputForClone["summaryStats"]
+      ),
     }));
 
     const built = buildBotProfileFromGames(gameInputs, user.displayName);
@@ -230,9 +263,24 @@ export async function POST() {
 
 export async function PATCH(req: NextRequest) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await getCurrentSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthenticated" },
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+      );
+    }
+
+    const rl = checkRateLimit(`bots_patch:${user.id}`, 20, 60_000);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        rl,
+        "Too many visibility update requests. Please wait a moment.",
+        { route: "PATCH /api/bots", userId: user.id }
+      );
     }
 
     const body = await req.json();
@@ -240,7 +288,7 @@ export async function PATCH(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid visibility parameter." },
-        { status: 400 }
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -251,7 +299,7 @@ export async function PATCH(req: NextRequest) {
     if (!existing) {
       return NextResponse.json(
         { error: "No AI Clone found for this profile." },
-        { status: 404 }
+        { status: 404, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -261,12 +309,15 @@ export async function PATCH(req: NextRequest) {
       select: { id: true, slug: true, isPublic: true },
     });
 
-    return NextResponse.json({ bot: updated });
+    return NextResponse.json(
+      { bot: updated },
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("[PATCH /api/bots] Error:", error);
     return NextResponse.json(
       { error: "Unable to update clone visibility." },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }

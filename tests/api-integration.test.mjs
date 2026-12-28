@@ -123,6 +123,7 @@ describe("P-Chess API Integration & Security Suite", () => {
   it("auto-creates a guest session with HttpOnly SameSite=Lax cookie and supports account lock & login", async () => {
     const res = await fetch(`${baseUrl}/api/session`);
     assert.equal(res.status, 200);
+    assert.match(res.headers.get("cache-control") || "", /no-store/i);
 
     const rawSetCookie = res.headers.get("set-cookie") || "";
     assert.match(rawSetCookie, /HttpOnly/i);
@@ -336,6 +337,25 @@ describe("P-Chess API Integration & Security Suite", () => {
     assert.equal(botHtmlRes.status, 200);
     const botHtml = await botHtmlRes.text();
     assert.match(botHtml, /IntegrationTester/i);
+
+    // Cross-site CSRF attempts on mutating endpoints must be blocked (403)
+    const csrfOriginRes = await fetch(`${baseUrl}/api/games?all=true`, {
+      method: "DELETE",
+      headers: {
+        Cookie: sessionCookie,
+        Origin: "https://evil.example",
+      },
+    });
+    assert.equal(csrfOriginRes.status, 403);
+
+    const csrfFetchSiteRes = await fetch(`${baseUrl}/api/bots`, {
+      method: "POST",
+      headers: {
+        Cookie: sessionCookie,
+        "Sec-Fetch-Site": "cross-site",
+      },
+    });
+    assert.equal(csrfFetchSiteRes.status, 403);
 
     const ogImgRes = await fetch(
       `${baseUrl}/bot/${encodeURIComponent(createdBotSlug)}/opengraph-image`

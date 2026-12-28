@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { Chess } from "chess.js";
 import { prisma } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  assertSameOrigin,
+  logSecurityEvent,
+  MAX_CHALLENGES_PER_BOT,
+  rateLimitExceededResponse,
+  safeJsonParse,
+} from "@/lib/security";
 import { submitChallengeSchema } from "@/lib/validations";
 import { evaluateBoardWhiteCp } from "@/lib/chess-engine";
 
@@ -50,9 +57,9 @@ export async function GET(
         estimatedElo: bot.estimatedElo,
         gamesAnalyzed: bot.gamesAnalyzed,
         confidence: bot.confidence,
-        styleVector: JSON.parse(bot.styleVector),
-        openingBook: JSON.parse(bot.openingBook),
-        personaConfig: JSON.parse(bot.personaConfig),
+        styleVector: safeJsonParse(bot.styleVector, {}),
+        openingBook: safeJsonParse(bot.openingBook, {}),
+        personaConfig: safeJsonParse(bot.personaConfig, {}),
         stats: {
           totalChallenges: bot.challenges.length,
           challengerWins,
@@ -65,7 +72,7 @@ export async function GET(
           challengerColor: c.challengerColor,
           result: c.result,
           movesCount: c.movesCount,
-          styleComparison: JSON.parse(c.styleComparison || "{}"),
+          styleComparison: safeJsonParse(c.styleComparison, {}),
           createdAt: c.createdAt,
         })),
       },
@@ -84,12 +91,16 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const csrfBlocked = assertSameOrigin(req);
+    if (csrfBlocked) return csrfBlocked;
+
     const ip = getClientIp(req);
     const rl = checkRateLimit(`challenge_post:${ip}`, 20, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: "Too many requests. Please wait a few seconds." },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        "Too many requests. Please wait a few seconds.",
+        { route: "POST /api/bots/[slug]", ip }
       );
     }
 
@@ -144,6 +155,11 @@ export async function POST(
       const matedColor = verifier.turn(); // "w" | "b"
       const expectedResult = matedColor === challengerColor ? "loss" : "win";
       if (result !== expectedResult) {
+        logSecurityEvent("challenge_anticheat_rejected", {
+          reason: "checkmate-mismatch",
+          slug,
+          ip,
+        });
         return NextResponse.json(
           { error: "Declared result does not match the checkmate in the PGN." },
           { status: 400 }
@@ -151,6 +167,11 @@ export async function POST(
       }
     } else if (verifier.isDraw()) {
       if (result !== "draw") {
+        logSecurityEvent("challenge_anticheat_rejected", {
+          reason: "draw-mismatch",
+          slug,
+          ip,
+        });
         return NextResponse.json(
           { error: "PGN ends in a draw; declared result is inconsistent." },
           { status: 400 }
@@ -159,6 +180,11 @@ export async function POST(
     } else if (result === "win") {
       // Non-mate win (e.g. clock flag): require at least 8 plies and non-losing board evaluation
       if (history.length < 8) {
+        logSecurityEvent("challenge_anticheat_rejected", {
+          reason: "short-non-mate-win",
+          slug,
+          ip,
+        });
         return NextResponse.json(
           { error: "A non-checkmate win requires at least 4 full moves." },
           { status: 400 }
@@ -168,10 +194,33 @@ export async function POST(
       const challengerEvalCp =
         challengerColor === "w" ? whiteEvalCp : -whiteEvalCp;
       if (challengerEvalCp < -400) {
+        logSecurityEvent("challenge_anticheat_rejected", {
+          reason: "losing-position-win-claim",
+          slug,
+          ip,
+        });
         return NextResponse.json(
           { error: "Losing final position is incompatible with a win claim." },
           { status: 400 }
         );
+      }
+    }
+
+    // FIFO storage cap per bot to prevent unbounded DB growth (CWE-770)
+    const existingChallengesCount = await prisma.challengeMatch.count({
+      where: { botProfileId: bot.id },
+    });
+    if (existingChallengesCount >= MAX_CHALLENGES_PER_BOT) {
+      const overflow = await prisma.challengeMatch.findMany({
+        where: { botProfileId: bot.id },
+        orderBy: { createdAt: "asc" },
+        take: existingChallengesCount - MAX_CHALLENGES_PER_BOT + 1,
+        select: { id: true },
+      });
+      if (overflow.length > 0) {
+        await prisma.challengeMatch.deleteMany({
+          where: { id: { in: overflow.map((c) => c.id) } },
+        });
       }
     }
 
